@@ -142,6 +142,14 @@ def email_digest(r, preview=False):
         text.append(' · '.join((label, *values)))
     body += '</tbody></table>'
 
+    if r.get('combined_signals'):
+        heading = 'Combined model signals'
+        body += '<h2>'+heading+'</h2>'
+        text.extend(['',heading])
+        for line in ['The performance table covers the Breadth ETF core.', *r['combined_signals']]:
+            body += '<p style="margin:4px 0;max-width:68ch">'+escape(line)+'</p>'
+            text.append(line)
+
     period = r['attribution']['periods']['1D']
     selected, bridge = daily_drivers(r['attribution'], r.get('etf_return_context'), one)
     heading = 'Daily drivers of excess return' if bridge else 'Largest daily ETF contributions'
@@ -431,6 +439,10 @@ def report_pdf(r, path, preview=False):
     p('Price acquisition: '+escape(str(attr.get('prices_acquired_at_utc','unavailable')))+'. Absolute contribution, not attribution of benchmark excess. Model history is hypothetical; actual-account fills are not used.','small')
     p('CAGR uses actual calendar days. Volatility, Sharpe and tracking error use 252 observations per year. The common-date panel can contain multi-session gaps, so annualised risk measures are approximations. Sharpe subtracts the published Treasury-bill proxy. Sortino uses the root mean square of negative excess returns over all observations. Calmar is CAGR divided by absolute maximum drawdown. Information ratio is mean active daily return divided by its standard deviation, annualised.','small')
     p(f'No missing benchmark observations are forward-filled. Fund proxies include their own expenses. Source cost assumption: {r["meta"].get("cost_assumption_bps","unavailable")}bp; actual fills, account costs and capacity are not verified. Engine-labelled out-of-sample start: {r["meta"].get("oos_start","unavailable")}; not independent proof of an untouched holdout.','small')
+    if r.get('combined_signals'):
+        p('Combined model signals','h')
+        for line in ['Performance and risk figures above cover the Breadth ETF core.', *r['combined_signals']]:
+            p(escape(line),'small')
     def footer(canvas,doc):
         canvas.setFont('Helvetica',8.5)
         canvas.setFillColor(colors.HexColor(MUTED))

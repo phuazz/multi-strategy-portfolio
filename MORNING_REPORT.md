@@ -41,6 +41,8 @@ makes one benchmark fetch. An unresolved historical gap alone has no retry.
 
 ## Delivery and duplicate protection
 
+The performance email and its PDF include the deployed combined model's marked equity, next-close target and three dated target components. Performance tables cover the Breadth ETF core. A signal snapshot one NYSE session behind is labelled with its original execution date. An older or unavailable release receives a status line. The performance and benchmark checks still use the latest completed US session.
+
 Required repository secrets: `GMAIL_USER`, `GMAIL_APP_PASSWORD`, `MORNING_REPORT_TO`.
 The first two already support dashboard operations. The third fixes the single
 authorised recipient without publishing an address. No CC/BCC or inherited digest

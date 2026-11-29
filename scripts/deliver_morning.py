@@ -26,6 +26,7 @@ from nyse_sessions import last_completed_session
 from portfolio_freshness import evaluate_book
 from morning_risk_trial import BASE_DATE, INITIAL, git_blob, panel, plan
 from render_morning import write_bundle, delay_html
+from morning_signals import fetch_signal_lines
 from source_revision import changed_files, resolve_snapshot
 from private_market_context import fetch as fetch_context
 
@@ -203,7 +204,10 @@ def verified_bundle(report, out, dataset, now):
     except Exception:
         if not report.get('market_context'):raise
         section = report.get('risk_trial')
+        signals = report.get('combined_signals')
         report=build(dataset,now)
+        if signals:
+            report['combined_signals'] = signals
         if section:
             report['risk_trial'] = section
         verify(report)
@@ -256,6 +260,7 @@ def main():
         if not reasons or args.preview:
             context,context_status=fetch_context(d['meta']['live_asOf'],now,local_path=args.market_context)
             report=build(d,now,market_context=context)
+            report['combined_signals']=fetch_signal_lines(report['nav_date'],now)
             if ledger and not reasons:
                 state = ledger.trial_state(expected)
                 blob = git_blob(response.content)

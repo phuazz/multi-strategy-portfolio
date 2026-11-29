@@ -94,6 +94,8 @@ def verify_attribution_content(report, pdf_path, html_path):
     from html import unescape, escape
     email=' '.join(unescape(re.sub('<[^>]+>', ' ', html.split('</head>',1)[1])).split())
     plain=Path(html_path).with_suffix('.txt').read_text(encoding='utf-8')
+    for line in report.get('combined_signals', []):
+        assert line in email and line in plain and line in text, 'Combined signal line missing in rendered report'
     trial = report.get('risk_trial')
     if trial:
         for line in (trial['heading'], *trial['lines']):

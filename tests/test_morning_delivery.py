@@ -13,6 +13,19 @@ from render_morning import delay_html
 def clock(s): return datetime.fromisoformat(s)
 
 
+@pytest.mark.parametrize('observed,next_close', [('2027-01-29','2027-02-01'),('2026-12-31','2027-01-04')])
+def test_signal_lag_uses_exchange_sessions_and_hides_obsolete_targets(observed,next_close):
+    from morning_signals import signal_lines
+    weights = dict(core=55,sentiment=30,thrust=0)
+    release = dict(version=1,as_of=observed,next_close=next_close,target_pct=85,equity_pct=84.8,nav=101,
+                   strategies={k:{'target_pct':v} for k,v in weights.items()},signal_dates=dict.fromkeys(weights,observed))
+    assert '85.00%' in signal_lines(release,observed)[0]
+    assert 'One US session behind' in signal_lines(release,next_close)[0]
+    assert '85.00%' not in ' '.join(signal_lines(release,'2027-02-04'))
+    with pytest.raises(ValueError,match='aggregate targets'):
+        signal_lines(dict(release,target_pct=90),observed)
+
+
 @pytest.mark.parametrize('time,yes',[
     ('2026-11-04T00:59:00+00:00',False),
     ('2026-11-04T01:00:00+00:00',True),
