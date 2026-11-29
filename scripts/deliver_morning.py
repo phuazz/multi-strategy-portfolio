@@ -25,8 +25,8 @@ from morning_report import URL, PAGE, build, series
 from nyse_sessions import last_completed_session
 from portfolio_freshness import evaluate_book
 from morning_risk_trial import BASE_DATE, INITIAL, git_blob, panel, plan
-from render_morning import write_bundle, delay_html
-from morning_signals import fetch_signal_lines
+from render_morning import write_bundle, delay_html, report_subject
+from morning_signals import close_label, fetch_combined
 from source_revision import changed_files, resolve_snapshot
 from private_market_context import fetch as fetch_context
 
@@ -204,10 +204,9 @@ def verified_bundle(report, out, dataset, now):
     except Exception:
         if not report.get('market_context'):raise
         section = report.get('risk_trial')
-        signals = report.get('combined_signals')
+        combined_sections = {k:report[k] for k in ('combined_signals','combined_performance') if k in report}
         report=build(dataset,now)
-        if signals:
-            report['combined_signals'] = signals
+        report.update(combined_sections)
         if section:
             report['risk_trial'] = section
         verify(report)
@@ -218,6 +217,7 @@ def verified_bundle(report, out, dataset, now):
 def main():
     ap=argparse.ArgumentParser()
     ap.add_argument('--send',action='store_true')
+    ap.add_argument('--shared',action='store_true',help='Use the separate shared-copy delivery ledger')
     ap.add_argument('--preview',action='store_true')
     ap.add_argument('--check-context',action='store_true',help='Read-only private transport check; no email')
     ap.add_argument('--output',default='data/morning-email')
@@ -230,6 +230,7 @@ def main():
     if args.send and not delivery_window(now):
         print('outside-window'); return
     expected=last_completed_session(now).isoformat()
+    delivery_key = expected+'-shared' if args.shared else expected
     out=Path(args.output); out.mkdir(parents=True,exist_ok=True)
     if args.check_context:
         _,status=fetch_context(expected,now)
@@ -240,8 +241,8 @@ def main():
     report_record=delay_record=None
     if ledger:
         ledger.ensure_branch()
-        report_record,_=ledger.read(expected+'-report')
-        delay_record,_=ledger.read(expected+'-delay')
+        report_record,_=ledger.read(delivery_key+'-report')
+        delay_record,_=ledger.read(delivery_key+'-delay')
         if report_record and report_record.get('status')=='sent':
             print('already-sent'); return
     d=None; report=None; context_status='not_attempted'; trial=None
@@ -258,10 +259,13 @@ def main():
                     output.write('source_changed=true\n')
         # Normal report generation itself guards malformed levels and live anchors.
         if not reasons or args.preview:
-            context,context_status=fetch_context(d['meta']['live_asOf'],now,local_path=args.market_context)
+            context,context_status = None,'excluded_from_shared_copy'
+            if not args.shared or os.environ.get('SHARE_BRIEFING')=='true':
+                context,context_status=fetch_context(d['meta']['live_asOf'],now,local_path=args.market_context)
             report=build(d,now,market_context=context)
-            report['combined_signals']=fetch_signal_lines(report['nav_date'],now)
-            if ledger and not reasons:
+            report['portfolio_only'] = args.shared and os.environ.get('SHARE_BRIEFING') != 'true'
+            report.update(fetch_combined(report['nav_date'],now,d['equity']['benchmarks'].get('SPY',{})))
+            if ledger and not reasons and not args.shared:
                 state = ledger.trial_state(expected)
                 blob = git_blob(response.content)
                 section, trial = plan(d, blob, state, ledger.published_panel, now)
@@ -293,17 +297,17 @@ def main():
         reader=PdfReader(pdf)
         if not 3 <= len(reader.pages) <= 6 or not all(page.extract_text().strip() for page in reader.pages):
             raise ValueError('PDF must contain 3-6 nonempty A4 pages including full attribution')
-        subject=f'Multi-Strategy | {report["performance"][0]["model"]:+.2%} | Close {expected}'
+        subject=report_subject(report)
         body=(out/'report.txt').read_text(encoding='utf-8')
-        deliver_once(ledger,expected+'-report',subject,body,html,pdf,send_smtp,now,trial=trial)
+        deliver_once(ledger,delivery_key+'-report',subject,body,html,pdf,send_smtp,now,trial=trial)
     else:
-        subject=f'Multi-Strategy | data delayed | Expected close {expected}'
+        subject=f'Paper portfolio | Data delayed | {close_label(expected)}'
         body=f'The morning report is waiting for verified data for the US close {expected}.\n'+'\n'.join(reasons)+f'\nThe full report and PDF will follow when the checks pass.\n{PAGE}'
         html=delay_html(expected,reasons)
         (out/'delay.html').write_text(html,encoding='utf-8')
         from verify_mail_layout import verify_html
         verify_html(out/'delay.html')
-        deliver_once(ledger,expected+'-delay',subject,body,html,None,send_smtp,now)
+        deliver_once(ledger,delivery_key+'-delay',subject,body,html,None,send_smtp,now)
 
 
 if __name__=='__main__':

@@ -118,3 +118,37 @@ def test_delay_notice_escapes_source_content():
     html=delay_html('2026-11-03',['<script>unsafe</script>'])
     assert '<script>' not in html and '&lt;script&gt;' in html
     assert 'viewport' in html
+
+
+@pytest.mark.parametrize('start,end,caption', [
+    ('2027-01-29','2027-02-01','1 Feb 2027 (Mon)'),
+    ('2026-12-31','2027-01-04','4 Jan 2027 (Mon)'),
+])
+def test_combined_returns_match_exact_closes(start,end,caption):
+    from morning_signals import combined_performance, close_label
+    row = dict(period='1 session',start=start,end=end,model=.01)
+    data = dict(version=1,as_of=end,inception=start,nav=101,
+                performance=[row,dict(row,period='Since inception')])
+    spy = dict(dates=[start,end],equity=[100,102])
+    rows = combined_performance(data,end,spy)['rows']
+    assert len(rows)==1 and rows[0]['since_inception']
+    assert rows[0]['SPY']==pytest.approx(.02) and close_label(end)==caption
+    assert combined_performance(data,end,dict(dates=[end],equity=[102]))['rows'][0]['SPY'] is None
+    assert not combined_performance(data,'2027-02-02',spy)['rows']
+    with pytest.raises(ValueError):
+        combined_performance(data,start,spy)
+    with pytest.raises(ValueError):
+        combined_performance(dict(data,nav=103),end,spy)
+
+
+
+def test_subject_identifies_combined_or_core_and_omits_missing_proxy():
+    from render_morning import report_subject
+    core = {'period':'1 session', 'model':.005, 'SPY':.02}
+    combined = dict(core, model=.01)
+    report = dict(nav_date='2027-01-04', performance=[core], combined_performance={'rows':[combined]})
+    assert report_subject(report) == 'Paper portfolio | Combined +1.00% vs S&P 500 proxy +2.00% | 4 Jan 2027 (Mon)'
+    report['combined_performance']['rows'] = []
+    assert 'Core +0.50%' in report_subject(report)
+    core['SPY'] = None
+    assert 'vs S&P' not in report_subject(report)

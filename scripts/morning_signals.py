@@ -8,6 +8,53 @@ from morning_report import PAGE
 from nyse_sessions import next_session_close, sessions_behind
 
 
+def close_label(value):
+    # ISO dates and Python calendar months are 1-indexed. Use the US valuation date.
+    day = date.fromisoformat(value)
+    return f'{day.day} {day:%b %Y (%a)}'
+
+
+PERIODS = ('1 session', '1 week', '1 month', 'MTD', 'YTD', '1 year', 'Since inception')
+
+
+def combined_performance(data, day, spy):
+    """Use only forward ledger returns and SPY adjusted levels on both exact dates."""
+    observed = data['as_of']
+    if data['version'] != 1 or observed > day:
+        raise ValueError('Unexpected combined close')
+    if observed < day:
+        return {'rows': [], 'note': f'Combined return pending for {close_label(day)}. Latest combined close {close_label(observed)}.'}
+    if not data.get('performance'):
+        return {'rows': [], 'note': f'No published forward return for {close_label(day)}.'}
+    dates, levels = spy.get('dates', []), spy.get('equity', [])
+    if len(dates) != len(levels) or len(set(dates)) != len(dates):
+        raise ValueError('Ambiguous SPY levels')
+    prices = dict(zip(dates, levels))
+    rows = {}
+    for item in data['performance']:
+        period, start, end, model = (item[k] for k in ('period', 'start', 'end', 'model'))
+        if (period not in PERIODS or period in rows or end != day or
+                not date.fromisoformat(data['inception']) <= date.fromisoformat(start) < date.fromisoformat(end)
+                or not isfinite(model) or model <= -1):
+            raise ValueError('Invalid forward period')
+        if period == 'Since inception' and (start != data['inception'] or not isclose(
+                model, data['nav']/100-1, abs_tol=1e-8, rel_tol=0)):
+            raise ValueError('Forward NAV mismatch')
+        a, b = prices.get(start), prices.get(end)
+        benchmark = b/a-1 if all(isinstance(v, (int, float)) and isfinite(v) and v > 0 for v in (a,b)) else None
+        rows[period] = dict(period=period, start=start, end=end, model=model, SPY=benchmark)
+    inception = rows.get('Since inception')
+    for period in PERIODS[:-1]:
+        row = rows.get(period)
+        if row and inception and row['start'] == inception['start']:
+            if not isclose(row['model'], inception['model'], abs_tol=1e-10, rel_tol=0):
+                raise ValueError('Identical dates have different forward returns')
+            row['since_inception'] = True
+            del rows['Since inception']
+            break
+    return {'rows': [rows[k] for k in PERIODS if k in rows], 'note': ''}
+
+
 def signal_lines(data, performance_day):
     # Python months are 1-indexed. Measure lag in completed NYSE sessions across holidays.
     observed = date.fromisoformat(data['as_of'])
@@ -16,7 +63,7 @@ def signal_lines(data, performance_day):
         raise ValueError('Invalid combined-model vintage')
     lag = sessions_behind(observed, performance)
     if lag > 1:
-        return [f'Last combined model close {observed}. The {performance} update is pending.']
+        return [f'Last combined model close {close_label(data["as_of"])}. The {close_label(performance_day)} update is pending.']
     next_close = next_session_close(datetime.combine(observed, time.max, timezone.utc)).date()
     if data['next_close'] != next_close.isoformat():
         raise ValueError('Invalid execution close')
@@ -29,20 +76,32 @@ def signal_lines(data, performance_day):
             or any(date.fromisoformat(dates[k]) > observed for k in names) or dates['thrust'] != data['as_of']):
         raise ValueError('Invalid aggregate targets or source dates')
     if lag:
-        header = f'One US session behind. The {observed} model targeted {data["target_pct"]:.2f}% equity for {next_close}. The new target is pending.'
+        header = f'One US session behind. The {close_label(data["as_of"])} model targeted {data["target_pct"]:.2f}% equity for {close_label(data["next_close"])}. The new target is pending.'
     else:
-        header = f'At the {observed} close, combined equity was {data["equity_pct"]:.2f}% of NAV. Target for {next_close}: {data["target_pct"]:.2f}%.'
-    details = ' + '.join(f'{names[k]} {weights[k]:.2f}% ({dates[k]})' for k in names)
+        header = f'At the {close_label(data["as_of"])} close, combined equity was {data["equity_pct"]:.2f}% of NAV. Target for {close_label(data["next_close"])}: {data["target_pct"]:.2f}%.'
+    details = ' + '.join(f'{names[k]} {weights[k]:.2f}% on {close_label(dates[k])}' for k in names)
     lines = [header, 'Target components and signal dates: '+details+'.']
     if not lag and data['equity_pct'] > 150:
         lines.append(f'Closing equity exceeded 150%. Scheduled reduction: {data["trim_pct"]:.2f} percentage points of NAV.')
     return lines
 
 
-def fetch_signal_lines(performance_day, now):
+def fetch_combined(day, now, spy):
+    errors = (requests.RequestException, KeyError, TypeError, ValueError, OverflowError)
+    result = {'combined_signals': [f'Combined signals unavailable for {close_label(day)}.'],
+              'combined_performance': {'rows': [], 'note': f'Combined return unavailable for {close_label(day)}.'}}
     try:
-        response = requests.get(PAGE+'data/combined-model.json',params={'mail_check':now.isoformat()},timeout=12)
+        response = requests.get(PAGE+'data/combined-model.json', params={'mail_check':now.isoformat()}, timeout=12)
         response.raise_for_status()
-        return signal_lines(response.json(),performance_day)
-    except (requests.RequestException, KeyError, TypeError, ValueError, OverflowError):
-        return [f'Combined signals unavailable for {performance_day}. The performance figures cover the verified Breadth ETF core.']
+        data = response.json()
+    except errors:
+        return result
+    try:
+        result['combined_signals'] = signal_lines(data, day)
+    except errors:
+        pass
+    try:
+        result['combined_performance'] = combined_performance(data, day, spy)
+    except errors:
+        pass
+    return result

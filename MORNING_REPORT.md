@@ -41,12 +41,9 @@ makes one benchmark fetch. An unresolved historical gap alone has no retry.
 
 ## Delivery and duplicate protection
 
-The performance email and its PDF include the deployed combined model's marked equity, next-close target and three dated target components. Performance tables cover the Breadth ETF core. A signal snapshot one NYSE session behind is labelled with its original execution date. An older or unavailable release receives a status line. The performance and benchmark checks still use the latest completed US session.
+The subject names the combined model and SPY total-return proxy when a verified one-session return is available. The fallback subject identifies the core. Both formats show eligible forward returns and arithmetic excess using adjusted SPY levels on the same two closes. Dates include the weekday. A delayed combined release gets a dated status line and the current core report can still run. Signal snapshots retain their own observation and execution dates.
 
-Required repository secrets: `GMAIL_USER`, `GMAIL_APP_PASSWORD`, `MORNING_REPORT_TO`.
-The first two already support dashboard operations. The third fixes the single
-authorised recipient without publishing an address. No CC/BCC or inherited digest
-recipient list is used.
+The sender uses the existing `GMAIL_USER` and `GMAIL_APP_PASSWORD` repository secrets. `MORNING_REPORT_TO` selects the owner. Setting a distinct `MORNING_SHARED_TO` secret enables a separate daily email, attachment and delivery receipt. The shared copy uses published portfolio figures. Private briefing content requires explicit authorisation and the repository variable `MORNING_SHARE_BRIEFING=true`. The owner retains the risk-trial checkpoint.
 
 All invocations share one Actions concurrency group. The `morning-mail-state` branch
 holds one ledger record per valuation date and message type (report or delay).

@@ -100,25 +100,50 @@ def verify_attribution_content(report, pdf_path, html_path):
     if trial:
         for line in (trial['heading'], *trial['lines']):
             assert ' '.join(line.split()) in email and line in plain, 'Shadow risk section incomplete'
-    from portfolio_commentary import build as build_commentary
-    commentary=build_commentary(report)
-    assert 'Portfolio manager commentary' in page_one
-    for label,paragraph in commentary['paragraphs']:
-        expected=' '.join((label+'. '+paragraph).split())
-        assert expected in page_one,'Commentary text missing or split beyond page 1'
-    for source in commentary['sources']:
-        assert source['url'] in links,'PDF market source link missing'
-    spotlight=commentary.get('spotlight')
-    if spotlight:
-        for value in (spotlight['title'], spotlight['summary'], spotlight['view'], spotlight['confidence']):
-            assert value in email and value in plain,'Email market insight missing'
-        for source in spotlight['sources']:
-            assert escape(source['url'],quote=True) in html and source['url'] in plain
+    if report.get('portfolio_only'):
+        assert not report.get('market_context'), 'Private input present in shared portfolio copy'
+        for term in ('Portfolio manager commentary','X briefing','Market watch','Portfolio read-through'):
+            assert all(term.lower() not in part.lower() for part in (text,email,plain)), 'Private section in portfolio-only copy'
+    else:
+        from portfolio_commentary import build as build_commentary
+        commentary=build_commentary(report)
+        assert 'Portfolio manager commentary' in page_one
+        for label,paragraph in commentary['paragraphs']:
+            expected=' '.join((label+'. '+paragraph).split())
+            assert expected in page_one,'Commentary text missing or split beyond page 1'
+        for source in commentary['sources']:
+            assert source['url'] in links,'PDF market source link missing'
+        spotlight=commentary.get('spotlight')
+        if spotlight:
+            for value in (spotlight['title'], spotlight['summary'], spotlight['view'], spotlight['confidence']):
+                assert value in email and value in plain,'Email market insight missing'
+            for source in spotlight['sources']:
+                assert escape(source['url'],quote=True) in html and source['url'] in plain
+    combined_words = 0
+    section = report.get('combined_performance')
+    if section:
+        from morning_signals import close_label
+        from render_morning import excess, pct, period_label
+        block = re.search(r'<section id="combined-performance">(.*?)</section>',html,re.S)
+        assert block, 'Missing combined performance section'
+        summary = ' '.join(unescape(re.sub('<[^>]+>', ' ', block[1])).split())
+        combined_words = len(summary.split())
+        assert len(section['rows']) <= 7 and combined_words <= 35+12*len(section['rows']), 'Combined section exceeds its table budget'
+        if section['note']:
+            assert section['note'] in summary and section['note'] in plain and section['note'] in page_one
+        for row in section['rows']:
+            start = close_label(row['start'])
+            proxy = pct(row['SPY']) if row['SPY'] is not None else '–'
+            values = (period_label(row),start,pct(row['model']),proxy,excess(row).text)
+            assert ' '.join(values) in summary and ' · '.join(values) in plain, 'Email combined row mismatch'
+            for value in (start, pct(row['model']), proxy if row['SPY'] is not None else '-', excess(row).text):
+                assert value in page_one, 'Combined PDF comparison missing'
     trial_words = sum(len(line.split()) for line in [trial['heading'], *trial['lines']]) if trial else 0
     assert trial_words <= 185, 'Shadow risk section exceeds its digest budget'
-    assert len(email.split()) - trial_words <= 300 and len(html.encode('utf-8')) < 25_000,'Morning email exceeds digest budget'
+    assert len(email.split()) - trial_words - combined_words <= 300 and len(html.encode('utf-8')) < 25_000,'Morning email exceeds digest budget'
     from render_morning import excess, pct
-    for value in (report['nav_date'], 'Attached PDF'):
+    from morning_signals import close_label
+    for value in (close_label(report['nav_date']), 'Attached PDF'):
         assert value in email and value in plain,'Email session readout missing'
     for key,label in [('1 session','1D'), ('1 week','1W'), ('YTD','YTD')]:
         row=next((row for row in report['performance'] if row['period']==key), {})

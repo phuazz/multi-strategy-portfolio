@@ -45,6 +45,7 @@ jobs:
       - name: Install the layout-check browser
         run: python -m playwright install --with-deps chromium
       - name: Verify the delivery guards
+        id: guards
         run: python -m pytest tests/test_morning_report.py tests/test_morning_delivery.py tests/test_morning_visuals.py tests/test_morning_risk_trial.py tests/test_historical_attribution.py tests/test_return_context.py tests/test_etf_return_context.py tests/test_portfolio_commentary.py tests/test_private_market_context.py -q
       - name: Check deployed data and deliver once
         id: delivery
@@ -61,6 +62,21 @@ jobs:
             python scripts/deliver_morning.py --check-context
           else
             python scripts/deliver_morning.py --send
+          fi
+      - name: Deliver the verified shared copy once
+        if: ${{ !cancelled() && steps.guards.outcome == 'success' && inputs.context_check_only != true }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          MORNING_REPORT_TO: ${{ secrets.MORNING_SHARED_TO }}
+          OWNER_RECIPIENT: ${{ secrets.MORNING_REPORT_TO }}
+          MORNING_BRIEF_SENDER: ${{ secrets.MORNING_BRIEF_SENDER }}
+          MORNING_BRIEF_SUBJECT: ${{ secrets.MORNING_BRIEF_SUBJECT }}
+          SHARE_BRIEFING: ${{ vars.MORNING_SHARE_BRIEFING }}
+        run: |
+          if [[ -n "$MORNING_REPORT_TO" && "${MORNING_REPORT_TO,,}" != "${OWNER_RECIPIENT,,}" ]]; then
+            python scripts/deliver_morning.py --send --shared --output data/shared-morning-email
           fi
       - name: Preserve content-free delivery status
         if: always()

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 import math
 
 from morning_report import PAGE, URL, fmt
+from morning_signals import close_label, PERIODS
 from attribution_presentation import bp, comparison_rows, leaders, bridge_text, daily_drivers, etf_label
 from return_context import rows as context_rows
 from return_context_visuals import RiskMove, ETFMove, LIMIT
@@ -109,20 +110,87 @@ def delay_html(expected, reasons):
                  +'<p style="margin-bottom:0">The full report and PDF will follow once the checks pass. No stale performance figures are being presented as overnight returns.</p></div>')
 
 
+SHORT_PERIOD = {'1 session':'1D', '1 week':'1W', '1 month':'1M', '1 year':'1Y', 'Since inception':'Inception'}
+
+
+def period_label(row):
+    return SHORT_PERIOD.get(row['period'], row['period'])
+
+
+def inception_note(section):
+    return next((f"{period_label(row)} also covers the combined record since inception."
+                 for row in section.get('rows', []) if row.get('since_inception')), '')
+
+
+def combined_email(section):
+    heading = 'Combined model performance'
+    body = '<section id="combined-performance"><h2>'+heading+'</h2>'
+    text = [heading]
+    rows = section['rows']
+    if rows:
+        headers = ('Period / start', 'Combined', SPY_LABEL, 'Excess')
+        body += '<table style="width:100%;max-width:540px;border-collapse:collapse"><thead><tr>'
+        for i,header in enumerate(headers):
+            align = 'right' if i else 'left'
+            body += f'<th scope="col" style="text-align:{align};padding:4px;font-size:13px">{escape(header)}</th>'
+        body += '</tr></thead><tbody>'
+        text.append(' · '.join(headers))
+        for row in rows:
+            start = close_label(row['start'])
+            label = period_label(row)
+            relative = excess(row)
+            values = [pct(row['model']), pct(row['SPY']) if row['SPY'] is not None else '–', relative.text]
+            style = f'padding:4px;border-top:1px solid {BORDER}'
+            body += f'<tr><th scope="row" style="{style};text-align:left">{label}<br><span style="font-size:12px;font-weight:normal">{start}</span></th>'
+            for value,colour in zip(values,(INK,MUTED,relative.colour)):
+                body += f'<td style="{style};text-align:right;color:{colour};white-space:nowrap">{value}</td>'
+            body += '</tr>'
+            text.append(' · '.join([label,start,*values]))
+        body += '</tbody></table>'
+    note = section['note'] or inception_note(section)
+    if rows and any(row['SPY'] is None for row in rows):
+        note = (note+' SPY unavailable on matched closes.').strip()
+    if note:
+        body += '<p class="small">'+escape(note)+'</p>'
+        text.append(note)
+    return body+'</section>', text
+
+
+def daily_result(r):
+    for row in r.get('combined_performance', {}).get('rows', []):
+        if row['period'] == '1 session':
+            return 'Combined', row
+    return 'Core', next(row for row in r['performance'] if row['period'] == '1 session')
+
+
+def report_subject(r):
+    label, row = daily_result(r)
+    result = f'{label} {pct(row["model"])}'
+    if row.get('SPY') is not None:
+        result += f' vs S&P 500 proxy {pct(row["SPY"])}'
+    return f'Paper portfolio | {result} | {close_label(r["nav_date"])}'
+
+
 def email_digest(r, preview=False):
     """Render the same morning readout for HTML and plain-text MIME parts."""
     one = next(row for row in r['performance'] if row['period'] == '1 session')
-    title = f'Model {pct(one["model"])} for the session'
-    date_line = f'US close {r["nav_date"]} · Model NAV in USD'
+    label, daily = daily_result(r)
+    title = f'{label} {pct(daily["model"])} for the session'
+    date_line = f'US close {close_label(r["nav_date"])} · USD'
     body = '<h1 style="margin:8px 0;font:32px/1.18 Georgia,serif">' + escape(title) + '</h1>'
     body += '<p style="margin:0 0 16px;color:#525650">' + escape(date_line) + '</p>'
     text = [title, date_line]
     if preview:
         body = '<p style="color:#805200">Design preview</p>' + body
         text.insert(0, 'Design preview')
+    if r.get('combined_performance'):
+        block, lines = combined_email(r['combined_performance'])
+        body += block
+        text.extend(['', *lines])
+
     periods = {row['period']: row for row in r['performance']}
     body += '<table style="width:100%;max-width:540px;border-collapse:collapse"><thead><tr>'
-    headers = ('Period', 'Model', 'S&P 500 TR proxy', 'Excess')
+    headers = ('Period', 'Core', 'S&P 500 TR proxy', 'Excess')
     for index, header in enumerate(headers):
         align = 'right' if index else 'left'
         body += f'<th scope="col" style="text-align:{align};padding:4px;font-size:13px;color:{MUTED}">{escape(header)}</th>'
@@ -146,13 +214,13 @@ def email_digest(r, preview=False):
         heading = 'Combined model signals'
         body += '<h2>'+heading+'</h2>'
         text.extend(['',heading])
-        for line in ['The performance table covers the Breadth ETF core.', *r['combined_signals']]:
+        for line in r['combined_signals']:
             body += '<p style="margin:4px 0;max-width:68ch">'+escape(line)+'</p>'
             text.append(line)
 
     period = r['attribution']['periods']['1D']
     selected, bridge = daily_drivers(r['attribution'], r.get('etf_return_context'), one)
-    heading = 'Daily drivers of excess return' if bridge else 'Largest daily ETF contributions'
+    heading = 'Daily drivers of core excess return' if bridge else 'Largest daily core ETF contributions'
     body += f'<h2>{heading}</h2>'
     text.extend(['', heading])
     coverage = period.get('coverage')
@@ -228,7 +296,7 @@ def email_digest(r, preview=False):
             body += '<p style="margin:4px 0;max-width:68ch">' + escape(line) + '</p>'
             text.append(line)
 
-    market = build_commentary(r).get('spotlight')
+    market = None if r.get('portfolio_only') else build_commentary(r).get('spotlight')
     if market:
         timing = ' · after the US close' if market['after_close'] else ''
         heading = 'Market watch' + timing
@@ -245,7 +313,7 @@ def email_digest(r, preview=False):
     if r.get('dashboard_note'):
         body += '<p style="font-size:13px;color:#525650">' + escape(r['dashboard_note']) + '</p>'
         text.append(r['dashboard_note'])
-    attachment = 'Attached PDF · 1D and 1M attribution by ETF and strategy, risk and full market commentary.'
+    attachment = 'Attached PDF · ETF and strategy attribution, performance and risk.'
     body += '<p style="border-top:1px solid #deded8;padding-top:12px"><strong>' + escape(attachment) + '</strong></p>'
     basis = 'S&P 500 total-return proxy uses SPY adjusted close.'
     body += '<p style="margin:0;font-size:13px;color:#525650">' + basis + '</p>'
@@ -328,30 +396,47 @@ def report_pdf(r, path, preview=False):
     width=A4[0]-36*mm
     p('MULTI-STRATEGY PORTFOLIO / PAPER MODEL','small')
     if preview: p('DESIGN PREVIEW - sample only; not a scheduled delivery.','h')
-    one=r['performance'][0]
-    p(f'Model {pct(one["model"])} for the session','title')
-    p(f'USD | Close of {r["nav_date"]} | Published model NAV','small')
-    p(f'Current drawdown: <b>{pct(r["current_dd"])}</b>. Time below the high-water mark: <b>{r["underwater_days"]} calendar days</b>.')
+    label, daily = daily_result(r)
+    p(f'{label} {pct(daily["model"])} for the session','title')
+    p(f'USD | Close of {close_label(r["nav_date"])} | Paper portfolio','small')
+    p(f'Core drawdown: <b>{pct(r["current_dd"])}</b>. Time below the high-water mark: <b>{r["underwater_days"]} calendar days</b>.')
     flow.append(PDFBar(drawdown_bar(r),width))
     p(f'Drawdown track: zero to historical maximum {pct(r["risk_rows"][0]["max_dd"])} through {r["nav_date"]}; not a loss limit.','small')
     p('Performance on matched valuation dates','h')
-    scale=return_scale(r)
-    t(['Period','Model',SPY_LABEL,'Excess (pp)','Global 60/40','Start'],[[x['period']]+[BarValue(x.get(k),scale) for k in ('model','SPY')]+[excess(x),BarValue(x.get('AOR'),scale),x['start']] for x in r['performance']],[width*.12,width*.14,width*.17,width*.15,width*.18,width*.24])
-    p(f'All periods end {r["nav_date"]}. Bars show absolute return on a common 0-{scale:.1%} scale; green = gain, red = loss. Global 60/40: balanced-fund proxy. Source: deployed model dataset.','small')
-    p(SPY_BASIS+' Excess = model minus proxy, in percentage points.','small')
-    commentary=build_commentary(r)
-    box_rows=[[Paragraph('Portfolio manager commentary',ParagraphStyle('commentary-h',parent=styles['h'],spaceBefore=0,spaceAfter=3))]]
-    for label,text in commentary['paragraphs']:
-        box_rows.append([Paragraph('<b>'+escape(label)+'.</b> '+escape(text),styles['cell'])])
-    provenance=escape(commentary['provenance'])
-    if commentary['sources']:
-        # Compact citations keep all three developments and sources on page 1.
-        provenance='US session '+r['nav_date']+'; cutoff '+r['market_context']['cutoff_utc']+'. X briefing claims; interpretation is not causal attribution.'
-        provenance+=' Sources: '+' '.join('<link href="'+escape(s['url'],quote=True)+'" color="#1d4ed8">['+s['citation']+']</link>' for s in commentary['sources'])+'.'
-    box_rows.append([Paragraph(provenance,styles['small'])])
-    box=Table(box_rows,colWidths=[width],hAlign='LEFT')
-    box.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,-1),colors.HexColor('#f0f5fa')),('BOX',(0,0),(-1,-1),.5,colors.HexColor('#d6e2ed')),('LINEBEFORE',(0,0),(0,-1),3,colors.HexColor(BLUE)),('LEFTPADDING',(0,0),(-1,-1),10),('RIGHTPADDING',(0,0),(-1,-1),10),('TOPPADDING',(0,0),(-1,-1),3),('BOTTOMPADDING',(0,0),(-1,-1),3)]))
-    flow.append(box)
+    section = r.get('combined_performance', {})
+    combined_rows = {(x['period'], x['start']):x for x in section.get('rows', [])}
+    core_rows = {(x['period'], x['start']):x for x in r['performance']}
+    scale = max([return_scale(r)] + [abs(x[k]) for x in combined_rows.values()
+                                     for k in ('model','SPY') if x.get(k) is not None])
+    table_rows = []
+    for key in sorted(core_rows.keys() | combined_rows.keys(), key=lambda k:(PERIODS.index(k[0]), k[1])):
+        core, combined = core_rows.get(key), combined_rows.get(key)
+        benchmark = (combined or core).get('SPY')
+        table_rows.append([period_label(combined or core),close_label(key[1]),
+                           BarValue(core['model'],scale) if core else '-',
+                           BarValue(combined['model'],scale) if combined else '-',
+                           BarValue(benchmark,scale),excess(core or {}),excess(combined or {}),
+                           BarValue(core.get('AOR'),scale) if core else '-'])
+    t(['Period','Start','Core','Combined','S&P 500\nTR proxy','Core\nexcess','Combined\nexcess','Global\n60/40'],table_rows,
+      [width*x for x in (.095,.22,.09,.12,.115,.115,.135,.11)],padding=3)
+    p(f'All periods end {close_label(r["nav_date"])}. USD returns. Excess is each model minus SPY in percentage points. Bars share a 0–{scale:.1%} scale. Global 60/40 uses AOR.','small')
+    p('Sources: published core NAV, combined forward NAV after costs and adjusted ETF closes. '+escape(inception_note(section) or section.get('note','')),'small')
+    if any(row.get('SPY') is None for row in combined_rows.values()):
+        p('SPY unavailable on matched closes.','small')
+    if not r.get('portfolio_only'):
+        commentary=build_commentary(r)
+        box_rows=[[Paragraph('Portfolio manager commentary',ParagraphStyle('commentary-h',parent=styles['h'],spaceBefore=0,spaceAfter=3))]]
+        for label,text in commentary['paragraphs']:
+            box_rows.append([Paragraph('<b>'+escape(label)+'.</b> '+escape(text),styles['cell'])])
+        provenance=escape(commentary['provenance'])
+        if commentary['sources']:
+            # Compact citations keep all three developments and sources on page 1.
+            provenance='US session '+r['nav_date']+'; cutoff '+r['market_context']['cutoff_utc']+'. X briefing claims; interpretation is not causal attribution.'
+            provenance+=' Sources: '+' '.join('<link href="'+escape(s['url'],quote=True)+'" color="#1d4ed8">['+s['citation']+']</link>' for s in commentary['sources'])+'.'
+        box_rows.append([Paragraph(provenance,styles['small'])])
+        box=Table(box_rows,colWidths=[width],hAlign='LEFT')
+        box.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,-1),colors.HexColor('#f0f5fa')),('BOX',(0,0),(-1,-1),.5,colors.HexColor('#d6e2ed')),('LINEBEFORE',(0,0),(0,-1),3,colors.HexColor(BLUE)),('LEFTPADDING',(0,0),(-1,-1),10),('RIGHTPADDING',(0,0),(-1,-1),10),('TOPPADDING',(0,0),(-1,-1),3),('BOTTOMPADDING',(0,0),(-1,-1),3)]))
+        flow.append(box)
     p(f'<link href="{PAGE}" color="#1d4ed8">Open dashboard</link> | <link href="{URL}" color="#1d4ed8">Open source dataset</link>','p')
     if r.get('dashboard_note'):
         p(escape(r['dashboard_note']), 'small')
@@ -441,7 +526,7 @@ def report_pdf(r, path, preview=False):
     p(f'No missing benchmark observations are forward-filled. Fund proxies include their own expenses. Source cost assumption: {r["meta"].get("cost_assumption_bps","unavailable")}bp; actual fills, account costs and capacity are not verified. Engine-labelled out-of-sample start: {r["meta"].get("oos_start","unavailable")}; not independent proof of an untouched holdout.','small')
     if r.get('combined_signals'):
         p('Combined model signals','h')
-        for line in ['Performance and risk figures above cover the Breadth ETF core.', *r['combined_signals']]:
+        for line in r['combined_signals']:
             p(escape(line),'small')
     def footer(canvas,doc):
         canvas.setFont('Helvetica',8.5)
