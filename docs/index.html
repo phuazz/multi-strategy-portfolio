@@ -240,8 +240,26 @@ a{color:var(--b-text);text-decoration:none}
 </style>
 <style>
 .combined-view #headlineSent,.combined-view #kpiStrip,.combined-view #staleBanner,.combined-view #footer{display:none!important}
-.combined-pair{display:grid;grid-template-columns:1fr 1fr;gap:18px}
-.combined-value{font-size:clamp(28px,4vw,44px);font-weight:700;letter-spacing:-.04em}
+
+.perf-lead{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:18px;align-items:start}
+.perf-lead.combined-lead{grid-template-columns:minmax(0,1fr) minmax(0,1.65fr)}
+.perf-lead>.card{min-width:0}
+.exposure-line{display:flex;align-items:baseline;justify-content:space-between;gap:12px;border-top:1px solid var(--bd);margin-top:14px;padding-top:12px}
+.exposure-line strong{font-size:24px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.perf-caption,.perf-key{font-size:12px;line-height:1.5;color:var(--t2);max-width:62ch}
+.perf-key{margin:10px 0 0;max-width:62ch}
+.perf-matrix{width:100%;table-layout:fixed;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+.perf-matrix th,.perf-matrix td{padding:7px 5px;text-align:right;border-bottom:1px solid var(--bd);vertical-align:middle}
+.perf-matrix th:first-child{width:24%;text-align:left}
+.perf-matrix thead th{background:var(--bg3);font-size:12px;line-height:1.3}
+.perf-matrix tbody th{font-weight:600}
+.perf-matrix time{display:block;font-size:11px;font-weight:400;color:var(--t3-text)}
+.perf-track{display:block;width:100%;height:3px;background:var(--bg3);margin-top:3px}
+.perf-track i{display:block;height:100%;background:currentColor}
+details[data-risk-context]>summary{cursor:pointer;min-height:44px;align-content:center}
+@media(max-width:850px){.perf-lead,.perf-lead.combined-lead{grid-template-columns:minmax(0,1fr);gap:0}}
+@media(max-width:480px){.perf-matrix th,.perf-matrix td{padding:7px 3px}.perf-matrix{font-size:12px}.perf-matrix thead th{font-size:11px}}
+
 .combined-note{max-width:60ch;line-height:1.55;font-size:14px;color:var(--t2);margin:10px 0 4px}
 .combined-table{margin-top:12px;table-layout:fixed}
 .combined-table thead th,.combined-table tbody td{white-space:normal}
@@ -249,7 +267,7 @@ a{color:var(--b-text);text-decoration:none}
 .combined-table td:not(:first-child),.combined-table th:not(:first-child){text-align:right;font-variant-numeric:tabular-nums}
 .combined-links{display:flex;gap:12px;flex-wrap:wrap}
 .combined-links button{min-height:44px;cursor:pointer}
-@media(max-width:650px){.combined-pair{grid-template-columns:1fr;gap:0}.combined-table tbody td,.combined-table thead th{padding:8px 4px;font-size:12px}}
+@media(max-width:650px){.combined-table tbody td,.combined-table thead th{padding:8px 4px;font-size:12px}}
 </style>
 </head>
 <body class="combined-view">
@@ -401,6 +419,10 @@ function refreshHealthSurfaces(){
   renderMasthead(h); renderStaleBanner(h);
   if(state.tab==='health') renderHealth(h);
   if(state.tab==='combined') renderCombined();
+  if(state.tab==='performance'){
+    const snapshot=document.querySelector('[data-exposure-snapshot]');
+    if(snapshot) snapshot.outerHTML=exposureSnapshot();
+  }
   if(state.tab==='risk'){
     const riskHealth=document.querySelector('[data-construction-health]');
     if(riskHealth) riskHealth.textContent=h.assessment_current?'Dataset health: '+h.level+'.':'Current freshness unverified.';
@@ -649,6 +671,38 @@ function combinedStatus(){
   if(!(Date.now()<Date.parse(combined.expires_utc))) return 'The next US close has passed. A new combined mark is due.';
   return '';
 }
+function exposureSnapshot(){
+  const m=combined, message=combinedStatus();
+  if(!m || message==='Combined figures are unavailable.') return '<section class="card">Combined equity exposure unavailable.</section>';
+  const action={carry:'Carry existing positions. The reference target does not require a rebalance at this close.',reset:'Rebalance to the target at the next US close.',trim:'Reduce model equity at the next US close.'}[m.action];
+  const risk=m.trim_pct>0?' At the observed marks, trim '+num(m.trim_pct,2)+' percentage points to return to 145%.':'';
+  const warning=message?'<p class="combined-note" role="status"><strong>Historical snapshot.</strong> '+message+'</p>':'';
+  return `<section class="card" data-exposure-snapshot><h2 class="card-title">Combined model equity exposure</h2>
+    <div class="exposure-line"><span>${message?'Last published equity target':'Equity target'}</span><strong>${num(m.target_pct,2)}%</strong></div>
+    <p class="combined-note">For the ${fmtDate(m.next_close)} US close. ${message?'':action+risk}</p>
+    <div class="exposure-line"><span>Marked equity exposure</span><strong>${num(m.equity_pct,2)}%</strong></div>
+    <p class="combined-note">At the ${fmtDate(m.as_of)} close, including equity futures. Model NAV ${num(m.nav,4)} (opening value 100).</p>${warning}</section>`;
+}
+
+function corePerformanceCard(){
+  const rows=DS?.matched_performance;
+  const heading='<h2 class="card-title">Core portfolio performance</h2>';
+  if(!rows?.length || rows.some(r=>r.end!==(DS.meta.live_asOf||DS.meta.asOf))) return '<section class="card">'+heading+'<p class="perf-caption">Matched-date returns unavailable.</p></section>';
+  const scale=Math.max(...rows.flatMap(r=>[r.model,r.SPY,r.AOR].filter(isNum).map(Math.abs)));
+  function cell(value){
+    if(!isNum(value)) return '<td aria-label="Unavailable">—</td>';
+    const width=scale?100*Math.abs(value)/scale:0;
+    return `<td class="${signClass(value)}">${pctSigned(value,2)}<span aria-hidden="true" class="perf-track"><i style="width:${width}%"></i></span></td>`;
+  }
+  const body=rows.map(r=>{
+    const excess=isNum(r.SPY)?r.model-r.SPY:null;
+    return `<tr><th scope="row">${esc(r.period)}<time datetime="${esc(r.start)}">${fmtDate(r.start)}</time></th>
+      ${cell(r.model)}${cell(r.SPY)}<td class="${signClass(excess)}"><strong>${isNum(excess)?pctSigned(excess,2).replace('%',''):'—'}</strong></td>${cell(r.AOR)}</tr>`;
+  }).join('');
+  return `<section class="card" data-core-performance>${heading}<p class="perf-caption">USD returns through <strong>${fmtDate(rows[0].end)}</strong> on matched valuation dates.</p>
+    <table class="perf-matrix"><thead><tr><th scope="col">Period<br>Start date</th><th scope="col">Core</th><th scope="col">S&amp;P 500<br>TR proxy</th><th scope="col">Excess<br>(pp)</th><th scope="col">Global<br>60/40</th></tr></thead><tbody>${body}</tbody></table>
+    <p class="perf-key">Excess is core minus SPY, the S&amp;P 500 total-return proxy. Global 60/40 uses AOR. Bars show return magnitude on one scale. Source: published core NAV and adjusted ETF closes.</p></section>`;
+}
 function renderCombined(){
   const el=document.getElementById('tabContent'),message=combinedStatus(),m=combined;
   clearTimeout(combinedExpiryTimer);
@@ -657,7 +711,7 @@ function renderCombined(){
     combinedExpiryTimer=setTimeout(()=>{if(state.tab==='combined')renderCombined();},delay);
   }
   const links='<div class="card"><div class="card-title">Inside the Breadth ETF core</div><p class="combined-note">Explore the four core sleeves and their ETFs on standalone core NAV.</p><div class="combined-links"><button class="tab" onclick="setTab(\'attribution\')">Core return attribution →</button><button class="tab" onclick="setTab(\'allocation\')">Core allocations →</button></div></div>';
-  if(!m || message==='Combined figures are unavailable.'){el.innerHTML='<div class="card">Combined figures are unavailable.</div>'+links;return;}
+  if(!m || message==='Combined figures are unavailable.'){el.innerHTML='<div class="card">Combined figures are unavailable.</div>'+corePerformanceCard()+links;return;}
   const percent=x=>num(x,2)+'%', pp=x=>x==null?'—':(x>0?'+':'')+num(x,3);
   const names=Object.entries(combinedNames);
   const lines=names.map(([k,label])=>[label,m.strategies[k]]);
@@ -668,11 +722,7 @@ function renderCombined(){
   }
   lines.push(['Combined model',totals]);
   function table(head,render){return '<table class="tbl combined-table"><thead><tr><th>Strategy</th>'+head.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+lines.map(([name,row])=>'<tr><td>'+name+'</td>'+render(row)+'</tr>').join('')+'</tbody></table>';}
-  const action={carry:'Carry existing positions. The reference target does not require a rebalance at this close.',reset:'Rebalance to the target at the next US close.',trim:'Reduce model equity at the next US close.'}[m.action];
-  const risk=m.trim_pct>0?' At the observed marks, trim '+num(m.trim_pct,2)+' percentage points to return to 145%.':'';
-  const warning=message?'<p class="combined-note" role="status"><strong>Historical snapshot.</strong> '+message+'</p>':'';
-  el.innerHTML='<div class="combined-pair"><section class="card"><div class="card-title">'+(message?'Last published equity target':'Combined equity target')+'</div><div class="combined-value">'+percent(m.target_pct)+'</div><p class="combined-note">For the '+fmtDate(m.next_close)+' US close. '+(message?'':action+risk)+'</p>'+warning+'</section>'+
-    '<section class="card"><div class="card-title">Marked equity exposure</div><div class="combined-value">'+percent(m.equity_pct)+'</div><p class="combined-note">At the '+fmtDate(m.as_of)+' close, including equity futures. Model NAV '+num(m.nav,4)+' on an opening value of 100.</p></section></div>'+
+  el.innerHTML='<div class="perf-lead combined-lead">'+exposureSnapshot()+corePerformanceCard()+'</div>'+
     '<section class="card"><h2 class="card-title">Equity allocation</h2>'+table(['Marked equity','Target equity'],r=>'<td>'+percent(r.equity_pct)+'</td><td>'+percent(r.target_pct)+'</td>')+'<p class="combined-note">Percentage of model NAV. The two overlays share the equity capacity above the core, with Crowd Sentiment allocated first. The planned ceiling is 145%. A close above 150% triggers a trim.</p></section>'+
     exposureCardHTML(true)+'<section class="card"><h2 class="card-title">Contribution to combined return</h2>'+table(['Last session (pp)','Since inception (pp)'],r=>'<td class="'+signClass(r.daily_pp)+'">'+pp(r.daily_pp)+'</td><td class="'+signClass(r.inception_pp)+'">'+pp(r.inception_pp)+'</td>')+
     '<p class="combined-note">'+(totals.daily_pp==null?'Opening allocation. Return attribution begins after the next verified close. ':'')+'Daily and cumulative contributions include trading and financing costs. Source: combined model ledger, '+fmtDate(m.as_of)+'. Inception '+fmtDate(m.inception)+'.</p></section>'+links;
@@ -993,6 +1043,7 @@ function renderOverview(){
   const cap = s.capture.SPY||{};
   const el=document.getElementById('tabContent');
   el.innerHTML = `
+    ${corePerformanceCard()}
     <div class="pnl-strip" id="ovPnl"></div>
     ${renderReturnContext()}
     ${renderWhatChanged()}
@@ -1566,12 +1617,13 @@ function riskGauge(v){
 }
 function renderReturnContext(){
   const context=DS.return_context;if(!context)return '';
-  return `<div class="card" data-risk-context style="margin:18px 0"><div class="card-title">How large was the move relative to risk?</div><p class="attr-prose">Same scale for both horizons: multiples of prior estimated horizon risk. Shading marks ±1 and ±2; tracks end at ±2.5. Green/red shows return direction.</p><div class="grid2">${Object.entries(context.periods).map(([h,p])=>`<div><strong>${h} · ${esc(p.start||'Unavailable')} to ${esc(p.end)}</strong>${p.status!=='ok'?`<p>${esc(p.reason)}</p>`:['model','active'].map(k=>{const x=p[k];return `<div class="risk-context-row" data-horizon="${h}" data-kind="${k}" style="margin-top:14px"><strong>${k==='model'?'Model':'Excess vs S&amp;P 500 TR proxy'}</strong><p style="margin:4px 0;font-size:13px">${k==='active'?(x.return>=0?'+':'')+(x.return*100).toFixed(2)+' pp':pctSigned(x.return,2)} · 1 s.d. ${k==='active'?(x.one_sd*100).toFixed(2)+' pp':pct(x.one_sd,2)} · <strong data-risk-units>${riskUnits(x.units)}</strong></p>${riskGauge(x.units)}</div>`}).join('')}${p.status==='ok'?`<p class="attr-prose">${p.sessions} session(s); ${p.observations} prior matched daily returns, ${esc(p.training_start)} to ${esc(p.training_end)}; ${p.excluded_gaps} gap observations excluded.</p>`:''}</div>`).join('')}</div><p class="attr-prose">${esc(context.method)} Source: published model NAV and S&amp;P 500 TR proxy (SPY adjusted close).</p></div>`;
+  return `<details class="card" data-risk-context><summary class="card-title">How unusual were the daily and monthly returns?</summary><p class="attr-prose">A reading of +1 means a gain of one estimated standard deviation. Core returns use historical volatility. Excess returns use tracking error against the S&amp;P 500 proxy. The bars end at ±2.5.</p><div class="grid2">${Object.entries(context.periods).map(([h,p])=>`<div><strong>${h} · ${esc(p.start||'Unavailable')} to ${esc(p.end)}</strong>${p.status!=='ok'?`<p>${esc(p.reason)}</p>`:['model','active'].map(k=>{const x=p[k];return `<div class="risk-context-row" data-horizon="${h}" data-kind="${k}" style="margin-top:14px"><strong>${k==='model'?'Model':'Excess vs S&amp;P 500 TR proxy'}</strong><p style="margin:4px 0;font-size:13px">${k==='active'?(x.return>=0?'+':'')+(x.return*100).toFixed(2)+' pp':pctSigned(x.return,2)} · 1 s.d. ${k==='active'?(x.one_sd*100).toFixed(2)+' pp':pct(x.one_sd,2)} · <strong data-risk-units>${riskUnits(x.units)}</strong></p>${riskGauge(x.units)}</div>`}).join('')}${p.status==='ok'?`<p class="attr-prose">${p.sessions} session(s); ${p.observations} prior matched daily returns, ${esc(p.training_start)} to ${esc(p.training_end)}; ${p.excluded_gaps} gap observations excluded.</p>`:''}</div>`).join('')}</div><p class="attr-prose">${esc(context.method)} Source: published model NAV and S&amp;P 500 TR proxy (SPY adjusted close).</p></details>`;
 }
 function renderPerformance(){
   const s=DS.stats, eq=DS.equity;
   const el=document.getElementById('tabContent');
-  el.innerHTML = `${renderReturnContext()}
+  el.innerHTML = `<div class="perf-lead">${corePerformanceCard()}${exposureSnapshot()}</div>
+    ${renderReturnContext()}
     <div class="card">
       <div class="card-h">
         <div class="card-title">Cumulative return — model vs benchmarks</div>
@@ -1590,7 +1642,7 @@ function renderPerformance(){
     </div>
     <div class="grid2">
       <div class="card">
-        <div class="card-title" style="margin-bottom:12px">Period returns</div>
+        <div class="card-title" style="margin-bottom:12px">Additional return periods</div>
         <div style="overflow-x:auto"><table class="tbl" id="perfPeriods"></table></div>
         <div class="card-note" style="margin-top:8px">Model includes the live mark-to-market day; benchmarks to backtest close.</div>
       </div>
@@ -1646,7 +1698,7 @@ function buildPeriodTable(){
   const cols=[['Model',DS.stats.period_returns,'#1a8754']];
   if(bs.SPY) cols.push(['S&P 500',bs.SPY.period_returns,'#8a8a82']);
   if(bs.BAL6040) cols.push(['60/40',bs.BAL6040.period_returns,'#b0b0a8']);
-  const periods=[['MTD','MTD'],['QTD','QTD'],['YTD','YTD'],['1 Year','1Y'],['Since inception','SI']];
+  const periods=[['QTD','QTD'],['Since inception','SI']];
   const head=`<thead><tr><th>Period</th>${cols.map(c=>`<th class="r"><span class="dot" style="background:${c[2]}"></span>${c[0]}</th>`).join('')}</tr></thead>`;
   const body=periods.map(([lab,k])=>`<tr><td>${lab}</td>${cols.map(c=>{const v=(c[1]||{})[k];return `<td class="r num ${signClass(v)}">${pctSigned(v)}</td>`;}).join('')}</tr>`).join('');
   document.getElementById('perfPeriods').innerHTML=head+'<tbody>'+body+'</tbody>';

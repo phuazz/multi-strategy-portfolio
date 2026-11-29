@@ -57,3 +57,18 @@ def test_future_nav_is_rejected():
         'dates':['2026-11-03','2026-11-04'],'model':[1,1.01]}}
     with pytest.raises(ValueError,match='uncompleted'):
         build(d,datetime(2026,11,4,1,tzinfo=timezone.utc))
+
+
+@pytest.mark.parametrize('end,period,expected', [
+    ('2024-03-31', '1 month', '2024-02-29'),
+    ('2025-01-02', 'YTD', '2024-12-31'),
+])
+def test_matched_performance_anchors_and_missing_benchmark(end, period, expected):
+    from matched_performance import matched_returns
+    dates = pd.date_range('2023-12-31', end)
+    nav = pd.Series(np.arange(len(dates)) + 100., index=dates)
+    rows = {r['period']: r for r in matched_returns(nav, {'SPY': nav.drop(expected), 'AOR': nav})}
+    row = rows[period]
+    assert row['start'] == expected and row['end'] == end
+    assert row['model'] == row['AOR'] == pytest.approx(nav.loc[end] / nav.loc[expected] - 1)
+    assert 'SPY' not in row

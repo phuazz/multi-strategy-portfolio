@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import adapter  # noqa: E402
 import shadow_risk  # noqa: E402
+from matched_performance import matched_returns, published_nav
 import metrics  # noqa: E402
 import prices as prices_mod  # noqa: E402
 import validate  # noqa: E402
@@ -81,6 +82,9 @@ def build_dataset(portfolio_id: str, *, local: str | None = None,
     etf_context=etf_return_context.build(attribution,attribution_panel,reg,weights['rows'])
     spy=equity['benchmarks'].get('SPY',{})
     context=return_context.build(attribution_nav, pd.Series(spy['equity'],index=pd.to_datetime(spy['dates'])) if spy else None)
+    comparison_levels = {k: pd.Series(b["equity"], index=pd.to_datetime(b["dates"]))
+                         for k, b in equity["benchmarks"].items() if k in ("SPY", "AOR")}
+    performance = list(matched_returns(published_nav(equity), comparison_levels))
     pnl = adapter.build_pnl(model_full, benchmarks)
     holdings_prices = adapter.build_holdings_prices(bundle["holdings_prices_1y.json"], price_series, weights)
     signals = adapter.build_signals(weights, price_meta, reg)
@@ -122,7 +126,7 @@ def build_dataset(portfolio_id: str, *, local: str | None = None,
 
     dataset = {
         "meta": meta, "weights": weights, "equity": equity, "stats": stats,
-        "regime": regime, "attribution": attribution, "return_context":context,
+        "regime": regime, "attribution": attribution, "return_context":context, "matched_performance":performance,
         "etf_return_context":etf_context, "risk": risk, "pnl": pnl,
         "holdings_prices": holdings_prices, "signals": signals, "trades": trades,
         "monthly": monthly, "changes": changes, "health": health,

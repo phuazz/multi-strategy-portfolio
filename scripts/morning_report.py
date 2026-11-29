@@ -15,22 +15,12 @@ import numpy as np
 import pandas as pd
 import requests
 
+from matched_performance import matched_returns, published_nav, series
 from config import MORNING_BENCHMARKS
 from nyse_sessions import last_completed_session
 
 URL = 'https://phuazz.github.io/multi-strategy-portfolio/data/portfolio-multi-strategy-portfolio.json'
 PAGE = 'https://phuazz.github.io/multi-strategy-portfolio/'
-
-
-def series(dates, values, minimum=2):
-    if len(dates) != len(values) or len(dates) < minimum:
-        raise ValueError('Incomplete date/value pairs')
-    s = pd.Series(values, index=pd.to_datetime(dates), dtype=float)
-    if not s.index.is_unique or not s.index.is_monotonic_increasing:
-        raise ValueError('Dates must be unique and increasing')
-    if not np.isfinite(s).all() or (s <= 0).any():
-        raise ValueError('NAV must be positive and finite')
-    return s
 
 
 def since(s, anchor):
@@ -83,17 +73,8 @@ def build(d, now, market_context=None):
     if now.tzinfo is None:
         raise ValueError('Timezone-aware clock required')
     meta, eq = d['meta'], d['equity']
-    s = series(eq['dates'], eq['model'])
+    s = published_nav(eq)
     live = eq.get('live')
-    if live and live.get('dates'):
-        tail = series(live['dates'], live['equity'], minimum=1)
-        anchor = pd.Timestamp(live['anchor_date'])
-        if anchor not in s.index or not np.isclose(s.loc[anchor],live['anchor_equity'],atol=0.00001,rtol=0):
-            raise ValueError('Live NAV anchor does not reconcile to history')
-        overlap = s.index.intersection(tail.index)
-        if len(overlap) and not np.allclose(s.loc[overlap], tail.loc[overlap], atol=0.00001, rtol=0):
-            raise ValueError('Historical/live NAV overlap does not reconcile')
-        s = pd.concat([s, tail.loc[tail.index > s.index[-1]]])
     expected = last_completed_session(now)
     end = s.index[-1]
     if end.date().isoformat() != meta['live_asOf']:
@@ -118,31 +99,18 @@ def build(d, now, market_context=None):
         if b:
             benchmarks[key] = series(b['dates'], b['equity'])
     lines += [f'1. Performance through {end:%Y-%m-%d} (USD, identical period endpoints)']
-    performance, risk_rows, relative_rows = [], [], []
-    anchors = {'1 session': s.index[-2],
-               '1 week': end - pd.Timedelta(days=7),
-               '1 month': end - pd.DateOffset(months=1),
-               'MTD': end.to_period('M').start_time - pd.Timedelta(days=1),
-               'YTD': end.to_period('Y').start_time - pd.Timedelta(days=1),
-               '1 year': end - pd.DateOffset(years=1)}
-    for name, anchor in anchors.items():
-        base = s.loc[s.index <= anchor]
-        if base.empty:
-            continue
-        start = base.index[-1]
-        val = float(s.iloc[-1] / s.loc[start] - 1)
-        item = {'period':name,'start':str(start.date()),'end':str(end.date()),'model':val}
-        row = f'{name} ({start:%Y-%m-%d} to {end:%Y-%m-%d}): model {fmt(val, True)}'
+    performance = list(matched_returns(s, benchmarks))
+    risk_rows, relative_rows = [], []
+    for item in performance:
+        val = item['model']
+        row = f"{item['period']} ({item['start']} to {item['end']}): model {fmt(val, True)}"
         for key, label in [('SPY', 'S&P 500 TR proxy'), ('AOR', 'global 60/40 fund')]:
-            b = benchmarks.get(key)
-            if b is not None and start in b.index and end in b.index:
-                br = float(b.loc[end] / b.loc[start] - 1)
-                item[key] = br
+            if key in item:
+                br = item[key]
                 row += f'; {label} {fmt(br, True)}, excess {(val-br)*100:+.2f}pp'
             else:
                 row += f'; {label} unavailable on matched dates'
         lines.append(row)
-        performance.append(item)
     lines += ['S&P 500 total-return proxy: SPY adjusted close, including distributions and fund expenses; not the exact index return. Excess is the model return minus the proxy on identical endpoints, in percentage points.', '', f'2. Risk and long-term record through {end:%Y-%m-%d}']
     from return_context import build as build_context, rows as context_rows, units
     context=build_context(s,benchmarks.get('SPY'))

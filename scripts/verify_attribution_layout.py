@@ -35,6 +35,7 @@ def verify(root, output):
                     assert dimensions['width']==width and dimensions['scroll']<=width+1,(tab,dimensions)
                     assert not errors,(tab,errors)
                     if tab in ('overview','performance') and page.evaluate('Boolean(DS.return_context)'):
+                        page.locator('[data-risk-context] > summary').click()
                         risk=page.evaluate('''()=>[...document.querySelectorAll('.risk-context-row')].map(e=>{const x=DS.return_context.periods[e.dataset.horizon][e.dataset.kind],bar=e.querySelector('[data-risk-fill]');return {actual:e.querySelector('[data-risk-units]').textContent,expected:riskUnits(x.units),fraction:bar?bar.getBoundingClientRect().width/bar.parentElement.getBoundingClientRect().width:null,units:x.units}})''')
                         assert len(risk)==4,risk
                         for row in risk:
