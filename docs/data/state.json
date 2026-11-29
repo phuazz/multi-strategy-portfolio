@@ -1,7 +1,7 @@
 {
   "contract_version": "1",
   "emitted_by": "multi-strategy-portfolio",
-  "emitted_at": "2026-11-28T13:06:59+00:00",
+  "emitted_at": "2026-11-29T02:10:53+00:00",
   "signals": {
     "monitor_health": {
       "as_of": "2026-11-27",
@@ -14,7 +14,7 @@
       "licence": "public",
       "action_hint": "none",
       "source_file": "docs/data/portfolio-multi-strategy-portfolio.json",
-      "computed_at": "2026-11-28T13:06:30Z",
+      "computed_at": "2026-11-29T02:10:17Z",
       "cadence": "daily"
     }
   }
