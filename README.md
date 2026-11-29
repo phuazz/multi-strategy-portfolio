@@ -8,6 +8,8 @@ The [Model backtest](https://phuazz.github.io/multi-strategy-portfolio/#backtest
 
 The landing view reports the combined model equity target, marked equity and net contributions from the Breadth ETF core, Crowd Sentiment and mid-term US breadth. Its exposure chart shows each strategy and their total as a percentage of closing combined NAV, including equity futures. Select the historical simulation or the forward model to inspect closes near the 145% target ceiling and breaches above 150%. The private post-close process reconciles the forward history to the ledger and publishes the aggregate series in `docs/data/combined-model.json`. The last verified close stays visible with a historical label if the next close has passed or the core and combined dates differ. The core tabs retain their standalone history, holdings and attribution.
 
+The landing page compares the forward combined NAV after costs with SPY adjusted closes on the same start and end dates. The post-close publisher includes a period once the ledger covers its starting close. Since inception shares a row with an identical named period. If SPY lacks either close, the benchmark and excess cells show a dash. Dates include the weekday of the market close.
+
 
 > **Paper model.** This is a research and monitoring tool for a hypothetical model
 > portfolio. It is not investment advice, an offer, or a record of actual trading.

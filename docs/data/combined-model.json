@@ -8,6 +8,20 @@
     "sentiment": "2026-11-25",
     "thrust": "2026-11-27"
   },
+  "performance": [
+    {
+      "period": "1 session",
+      "start": "2026-11-25",
+      "end": "2026-11-27",
+      "model": 0.0135661855
+    },
+    {
+      "period": "Since inception",
+      "start": "2026-11-25",
+      "end": "2026-11-27",
+      "model": 0.0135661855
+    }
+  ],
   "exposure": {
     "date": [
       "2026-11-25",
