@@ -1,5 +1,5 @@
 {
-  "status": "sending",
+  "status": "sent",
   "attempted_at_utc": "2026-12-01T07:24:31.140334+00:00",
   "content_sha256": "0b9138d4d4abea503a0170824a18202a33273bacd6b5fd1f24272de3f4e38c1b",
   "run_id": "46597932669",
@@ -9,5 +9,6 @@
     "weekly": "df0ce905d29621bbfe542a180c89beca9b301814",
     "last": "df0ce905d29621bbfe542a180c89beca9b301814",
     "unavailable": false
-  }
+  },
+  "accepted_at_utc": "2026-12-01T07:24:47.889545+00:00"
 }
