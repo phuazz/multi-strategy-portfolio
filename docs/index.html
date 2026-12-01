@@ -77,6 +77,8 @@ a{color:var(--b-text);text-decoration:none}
 .mh-left h1{font-family:var(--serif);font-size:34px;font-weight:400;letter-spacing:-0.4px;line-height:1.05}
 .mh-sub{color:var(--t2);font-size:14px;margin-top:4px;max-width:640px}
 .mh-right{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.mh-dates{display:grid;gap:2px;text-align:right;font-size:12px;line-height:1.45;color:var(--t2)}
+@media(max-width:650px){.mh-dates{text-align:left}}
 .pill{padding:5px 11px;border-radius:20px;font-size:11px;font-weight:700;letter-spacing:0.5px;
   text-transform:uppercase;border:1px solid var(--bd2);background:var(--bg2);color:var(--t2);white-space:nowrap}
 .pill-paper{background:var(--a-bg);color:var(--a-text);border-color:rgba(180,83,9,0.3)}
@@ -188,6 +190,11 @@ a{color:var(--b-text);text-decoration:none}
 .bar-fill{height:100%;border-radius:4px}
 .chart{width:100%}
 .footer{margin-top:30px;padding-top:18px;border-top:1px solid var(--bd);font-size:11.5px;color:var(--t3-text);line-height:1.6}
+.footer p{max-width:51ch;margin:0 0 7px}
+.footer nav{display:flex;align-items:center;gap:4px 18px;flex-wrap:wrap}
+.footer nav a,.footer nav button{display:inline-flex;align-items:center;min-height:44px}
+.footer nav button{font:inherit;border:0;padding:0;background:none;color:var(--b-text);text-decoration:underline;cursor:pointer}
+@media(max-width:480px){.footer p{max-width:35ch}}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;font-size:13px}
 .kv .k{color:var(--t3-text)} .kv .v{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
 .callout{background:var(--bg3);border-left:3px solid var(--bd-strong);padding:12px 16px;border-radius:6px;font-size:13px;color:var(--t2);line-height:1.6}
@@ -239,7 +246,7 @@ a{color:var(--b-text);text-decoration:none}
 .construction details>summary:focus-visible{outline:2px solid currentColor}
 </style>
 <style>
-.combined-view #headlineSent,.combined-view #kpiStrip,.combined-view #staleBanner,.combined-view #footer{display:none!important}
+.combined-view #headlineSent,.combined-view #kpiStrip,.combined-view #staleBanner{display:none!important}
 
 .perf-lead{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:18px;align-items:start}
 .perf-lead.combined-lead{grid-template-columns:minmax(0,1fr) minmax(0,1.35fr)}
@@ -275,7 +282,7 @@ details[data-risk-context]>summary{cursor:pointer;min-height:44px;align-content:
 @media(max-width:650px){.combined-table tbody td,.combined-table thead th{padding:8px 4px;font-size:12px}}
 </style>
 </head>
-<body class="combined-view">
+<body class="combined-view" id="top">
 <div class="shell">
   <div id="staleBanner" class="stale-banner" style="display:none"></div>
   <div class="masthead">
@@ -289,7 +296,7 @@ details[data-risk-context]>summary{cursor:pointer;min-height:44px;align-content:
   <div class="kpi-strip" id="kpiStrip"></div>
   <div class="tab-bar" id="tabBar"></div>
   <div id="tabContent"></div>
-  <div class="footer" id="footer"></div>
+  <footer class="footer" id="footer"></footer>
 </div>
 
 <script>
@@ -371,7 +378,7 @@ async function bootstrap(){
     DS = await resp.json();
   }catch(e){
     combined=await aggregateFetch;
-    renderTabBar();renderTab();
+    renderTabBar();renderTab();renderFooter();
     return;
   }
   combined=await aggregateFetch;
@@ -453,14 +460,32 @@ function startHealthClock(){
 /* HEALTH_CLOCK_END */
 
 /* ============================ masthead / KPIs ============================ */
+function sgtRefresh(stamp){
+  const ms=healthUtcMillis(stamp);
+  if(ms===null)return '';
+  // ISO input months are 1-indexed. Intl derives the weekday after conversion to Singapore time.
+  const local=opts=>new Intl.DateTimeFormat('en-GB',{...opts,timeZone:'Asia/Singapore'}).format(ms);
+  return local({day:'numeric',month:'short',year:'numeric'})+' ('+local({weekday:'short'})+') '+local({hour:'2-digit',minute:'2-digit',hourCycle:'h23'})+' SGT';
+}
 function renderMasthead(h=effectiveHealth(DS)){
-  const m=DS.meta, rg=DS.regime;
+  const m=DS?.meta;
   if(state.tab==='combined'||state.tab==='backtest'){
     document.getElementById('mhTitle').textContent='Multi-Strategy Portfolio';
     document.getElementById('mhSub').textContent='Breadth ETF core · Crowd Sentiment · Mid-term US breadth';
-    document.getElementById('mhRight').innerHTML='<span class="pill pill-paper">'+(state.tab==='backtest'?'Historical simulation':'Combined model')+'</span>';
+    const backtest=state.tab==='backtest', core=m?.live_asOf||m?.asOf, close=combined?.as_of;
+    const refresh=sgtRefresh(m?.built_at_utc);
+    const dates=[];
+    if(!backtest){
+      if(core && close===core) dates.push('US close <strong>'+fmtDateBracket(close)+'</strong>');
+      else dates.push('Combined close '+(close?fmtDateBracket(close):'unavailable'),'Core close '+(core?fmtDateBracket(core):'unavailable'));
+      if(refresh) dates.push('Core data refreshed '+refresh);
+    }
+    document.getElementById('mhRight').innerHTML='<span class="pill pill-paper">'+(backtest?'Historical simulation':'Combined model')+'</span>'+
+      (dates.length?'<div class="mh-dates">'+dates.map(d=>'<span>'+d+'</span>').join('')+'</div>':'');
     return;
   }
+  if(!m){document.getElementById('mhRight').textContent='Core data unavailable';return;}
+  const rg=DS.regime;
   document.getElementById('mhTitle').textContent = m.name;
   document.getElementById('mhSub').textContent = 'Breadth ETF core · '+m.descriptor + ' · since '+fmtDate(m.inception);
   const onoff = rg.state==='RISK_ON' ? 'on':'off';
@@ -897,7 +922,7 @@ function renderTabBar(){
 function setTab(k){ state.tab=k; renderTabBar(); renderTab(); window.scrollTo({top:0,behavior:'smooth'}); }
 function renderTab(){
   document.body.classList.toggle('combined-view',state.tab==='combined'||state.tab==='backtest');
-  if(DS)renderMasthead();
+  renderMasthead(DS ? undefined : null);
   if(!DS && !['combined','backtest'].includes(state.tab)){document.getElementById('tabContent').textContent='The Breadth ETF core dataset is unavailable.';return;}
   const fn = ({combined:renderCombined, backtest:renderModelStudy, overview:renderOverview, allocation:renderAllocation, performance:renderPerformance,
     attribution:renderAttribution, risk:renderRisk, signals:renderSignals, health:renderHealth,
@@ -2373,13 +2398,16 @@ function renderMethod(){
 
 /* ============================ footer ============================ */
 function renderFooter(){
-  const m=DS.meta;
-  document.getElementById('footer').innerHTML =
-    `<strong>Multi-Strategy Portfolio</strong> — personal model-portfolio monitor. `+
-    `This is a <strong>paper model portfolio</strong> for research and monitoring; it is not investment advice, an offer, or a record of actual trading. `+
-    `Backtested results are hypothetical, partly in-sample, and net of an assumed ${m.cost_assumption_bps} bps switch cost only. Past performance does not guarantee future results.<br>`+
-    `Intraday P&L is fetched live from public quotes in your browser (via a CORS proxy) and may be delayed or unavailable. When no quote arrives the two session tiles show a dash and say so — they never fall back to the last close and present it as today. Every other figure comes from the baked daily dataset and is unaffected.<br>`+
-    `Source engine: <a href="https://github.com/${esc(m.source_repo)}" target="_blank" rel="noopener">${esc(m.source_repo)}</a> @ ${esc((m.source_commit||'—').slice(0,7))} · built ${esc(m.built_at_utc)} · data as of ${fmtDate(m.asOf)}.`;
+  const m=DS?.meta;
+  const cost=m && Number.isFinite(m.cost_assumption_bps)?' The core backtest assumes '+num(m.cost_assumption_bps,0)+' bp per switch.':'';
+  const revision=m?.source_commit;
+  const source=m?.source_repo && /^[0-9a-f]{40}$/.test(revision)?`<a href="https://github.com/${esc(m.source_repo)}/commit/${revision}">Core source · ${revision.slice(0,7)}</a>`:'';
+  document.getElementById('footer').innerHTML='<p><strong>Personal research · USD paper portfolio</strong></p>'+
+    '<p>Forward returns track the paper model. Combined returns include modelled trading and financing costs. Backtests are hypothetical and partly in-sample.'+cost+'</p>'+
+    '<p>For information only. This material does not constitute investment advice or an offer. Capital is at risk. Past performance does not guarantee future returns.</p>'+
+    '<p>Closing valuations use published model data. Intraday quotes may be delayed or unavailable.</p>'+
+    '<nav aria-label="Portfolio resources">'+(m?'<button type="button" onclick="setTab(\'method\')">Methodology</button><button type="button" onclick="setTab(\'health\')">Data health</button>':'')+source+
+    (combined?'<a href="data/combined-model.json">Combined model data</a>':'')+'<a href="#top">Back to top ↑</a></nav>';
 }
 
 document.addEventListener('DOMContentLoaded', bootstrap);
