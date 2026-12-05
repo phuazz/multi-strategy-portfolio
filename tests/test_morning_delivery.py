@@ -39,10 +39,13 @@ def test_singapore_window(time,yes): assert delivery_window(clock(time)) is yes
 
 def test_deadline_and_later_recovery():
     assert choose_action(clock('2026-11-04T01:00:00+00:00'),False,None,None)=='waiting'
-    assert choose_action(clock('2026-11-04T03:00:00+00:00'),False,None,None)=='delay'
-    assert choose_action(clock('2026-11-04T04:00:00+00:00'),False,None,{'status':'sent'})=='waiting'
-    assert choose_action(clock('2026-11-04T04:00:00+00:00'),True,None,{'status':'sent'})=='report'
-    assert choose_action(clock('2026-11-04T05:00:00+00:00'),True,{'status':'sent'},None)=='already-sent'
+    assert choose_action(clock('2026-11-04T03:00:00+00:00'),False,None,None)=='waiting'
+    assert choose_action(clock('2026-11-04T05:59:59+00:00'),False,None,None)=='waiting'
+    assert choose_action(clock('2026-11-04T06:00:00+00:00'),False,None,None)=='delay'
+    assert choose_action(clock('2026-11-04T06:00:00+00:00'),True,None,None)=='report'
+    assert choose_action(clock('2026-11-04T07:00:00+00:00'),False,None,{'status':'sent'})=='waiting'
+    assert choose_action(clock('2026-11-04T07:00:00+00:00'),True,None,{'status':'sent'})=='report'
+    assert choose_action(clock('2026-11-04T08:00:00+00:00'),True,{'status':'sent'},None)=='already-sent'
 
 
 def test_uncertain_send_blocks_retry():
@@ -152,3 +155,50 @@ def test_subject_identifies_combined_or_core_and_omits_missing_proxy():
     assert 'Core +0.50%' in report_subject(report)
     core['SPY'] = None
     assert 'vs S&P' not in report_subject(report)
+
+
+@pytest.mark.parametrize('shared',[False,True])
+def test_both_routes_wait_for_a_complete_combined_release(monkeypatch,tmp_path,shared):
+    import json
+    from unittest.mock import Mock
+    import deliver_morning as delivery
+    from nyse_sessions import next_session_close
+
+    now=clock('2026-11-04T06:00:00+00:00')
+    class FixedClock(datetime):
+        @classmethod
+        def now(cls,tz=None): return now.astimezone(tz)
+    monkeypatch.setattr(delivery,'datetime',FixedClock)
+    d=sample()
+    start,end=d['equity']['dates']
+    session=dict(period='1 session',start=start,end=end,model=.01)
+    older=dict(session,period='1 year',start='2025-11-03')
+    report=dict(nav_date=end,performance=[session,older])
+    weights={'core':55,'sentiment':30,'thrust':0}
+    release=dict(version=1,as_of=end,inception=start,nav=101,equity_pct=85,target_pct=85,
+                 next_close=next_session_close(clock(end+'T23:59:59+00:00')).date().isoformat(),
+                 strategies={k:{'target_pct':v} for k,v in weights.items()},signal_dates=dict.fromkeys(weights,end),
+                 performance=[session,dict(session,period='Since inception')])
+    monkeypatch.setattr(sys,'argv',['deliver_morning','--output',str(tmp_path)]+(['--shared'] if shared else []))
+    monkeypatch.setattr(delivery,'resolve_snapshot',lambda source:{})
+    monkeypatch.setattr(delivery,'changed_files',lambda *args:[])
+    monkeypatch.setattr(delivery,'build',lambda *args,**kwargs:deepcopy(report))
+    monkeypatch.setattr(delivery,'fetch_context',lambda *args,**kwargs:(None,'no_context'))
+    for case,action in [('lag','delay'),('bad signals','delay'),('no daily','delay'),
+                        ('missing eligible week','delay'),('fresh','report')]:
+        payload=deepcopy(release)
+        if case=='lag':
+            payload['as_of']=start
+            payload['next_close']=end
+            payload['signal_dates']=dict.fromkeys(weights,start)
+        elif case=='bad signals': payload['target_pct']=90
+        elif case=='no daily': payload['performance']=payload['performance'][1:]
+        report['performance']=[session,older]
+        if case=='missing eligible week': report['performance'].append(dict(session,period='1 week'))
+        def get(url,**kwargs):
+            return Mock(json=lambda:d if url==delivery.URL else payload)
+        monkeypatch.setattr(delivery.requests,'get',get)
+        delivery.main()
+        check=json.loads((tmp_path/'check.json').read_text())
+        assert check['action']==action
+        if case=='lag': assert 'Latest combined close 2 Nov 2026 (Mon)' in check['reasons'][0]

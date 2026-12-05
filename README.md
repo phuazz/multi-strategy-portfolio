@@ -261,9 +261,9 @@ market commentary to the email and PDF only. Actual research stays outside the
 public repository, dashboard and Actions artifacts; missing context does not
 block a fresh quantitative report.
 
-The [morning email](MORNING_REPORT.md) is delivered by GitHub after the deployed NAV,
+The [morning email](MORNING_REPORT.md) is delivered by GitHub after both model closes,
 benchmarks and portfolio coverage pass freshness checks. It targets 09:00 Singapore
-time Tuesday-Saturday, sends a delay notice from 11:00 if needed, and attaches a
+time Tuesday-Saturday, sends one delay notice per recipient from 14:00 if needed, and attaches a
 complete A4 review once fresh data is ready. GitHub scheduling delays can shift
 delivery. The local Codex email schedule is paused to prevent duplicate delivery.
 

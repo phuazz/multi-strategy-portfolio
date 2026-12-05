@@ -86,7 +86,12 @@ def signal_lines(data, performance_day):
     return lines
 
 
-def fetch_combined(day, now, spy):
+class CombinedPending(ValueError):
+    """Safe reason for holding the scheduled report or notifying its recipients."""
+
+
+def fetch_combined(day, now, spy, *, required_periods=None):
+    """Scheduled delivery requires the same combined release that supplies the report rows."""
     errors = (requests.RequestException, KeyError, TypeError, ValueError, OverflowError)
     result = {'combined_signals': [f'Combined signals unavailable for {close_label(day)}.'],
               'combined_performance': {'rows': [], 'note': f'Combined return unavailable for {close_label(day)}.'}}
@@ -95,13 +100,29 @@ def fetch_combined(day, now, spy):
         response.raise_for_status()
         data = response.json()
     except errors:
+        if required_periods is not None:
+            raise CombinedPending(f'Combined close unavailable for {close_label(day)}.') from None
         return result
     try:
         result['combined_signals'] = signal_lines(data, day)
     except errors:
-        pass
+        if required_periods is not None:
+            raise CombinedPending(f'Combined close or signals could not be verified for {close_label(day)}.') from None
     try:
         result['combined_performance'] = combined_performance(data, day, spy)
     except errors:
-        pass
+        if required_periods is not None:
+            raise CombinedPending(f'Combined returns could not be verified for {close_label(day)}.') from None
+    if required_periods is not None:
+        section = result['combined_performance']
+        if not section['rows']:
+            raise CombinedPending(section['note'])
+        available = {r['period']: r for r in section['rows']}
+        needed = {r['period']: r for r in required_periods if r['start'] >= data['inception']}
+        if ('1 session' not in needed or any(name not in available or
+                (available[name]['start'], available[name]['end']) != (r['start'], day)
+                for name, r in needed.items())):
+            raise CombinedPending(f'Combined returns are awaiting matched valuation dates for {close_label(day)}.')
+        if any(r['SPY'] is None for r in section['rows']):
+            raise CombinedPending(f'Combined returns are awaiting matched S&P 500 proxy prices for {close_label(day)}.')
     return result

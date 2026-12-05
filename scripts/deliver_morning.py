@@ -26,7 +26,7 @@ from nyse_sessions import last_completed_session
 from portfolio_freshness import evaluate_book
 from morning_risk_trial import BASE_DATE, INITIAL, git_blob, panel, plan
 from render_morning import write_bundle, delay_html, report_subject
-from morning_signals import close_label, fetch_combined
+from morning_signals import CombinedPending, close_label, fetch_combined
 from source_revision import changed_files, resolve_snapshot
 from private_market_context import fetch as fetch_context
 
@@ -80,7 +80,7 @@ def choose_action(now, ready, report_record, delay_record):
             raise RuntimeError('Uncertain prior send: review Gmail and the ledger before retrying')
     if report_record: return 'already-sent'
     if ready: return 'report'
-    if now.astimezone(SGT).hour >= 11 and not delay_record: return 'delay'
+    if now.astimezone(SGT).hour >= 14 and not delay_record: return 'delay'
     return 'waiting'
 
 
@@ -264,7 +264,8 @@ def main():
                 context,context_status=fetch_context(d['meta']['live_asOf'],now,local_path=args.market_context)
             report=build(d,now,market_context=context)
             report['portfolio_only'] = args.shared and os.environ.get('SHARE_BRIEFING') != 'true'
-            report.update(fetch_combined(report['nav_date'],now,d['equity']['benchmarks'].get('SPY',{})))
+            report.update(fetch_combined(report['nav_date'],now,d['equity']['benchmarks'].get('SPY',{}),
+                                         required_periods=None if args.preview else report['performance']))
             if ledger and not reasons and not args.shared:
                 state = ledger.trial_state(expected)
                 blob = git_blob(response.content)
@@ -272,6 +273,8 @@ def main():
                 if trial != state and trial['last'] == blob and not ledger.published_panel(blob):
                     raise ValueError('Current risk checkpoint is unavailable in the public archive')
                 report['risk_trial'] = section
+    except CombinedPending as exc:
+        reasons.append(str(exc))
     except Exception as exc:
         reasons=[f'Data verification failed ({type(exc).__name__})']
         if args.preview: raise

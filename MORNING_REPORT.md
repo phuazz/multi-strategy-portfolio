@@ -6,7 +6,7 @@ workflow `morning_email.yml`. The local Codex email automation is paused.
 ## Delivery rule
 
 Singapore time, Tuesday-Saturday: 09:00 is the earliest target, with checks every
-15 minutes until 11:00. If verification still fails at or after 11:00, send one short
+15 minutes until 14:00. If verification still fails at or after 14:00, send each recipient one short
 delay notice without stale performance figures or a stale PDF. Continue hourly
 through 23:00 and send the full report once ready. Successful dashboard refresh and
 Pages workflows also trigger a readiness check within the delivery window.
@@ -41,7 +41,7 @@ makes one benchmark fetch. An unresolved historical gap alone has no retry.
 
 ## Delivery and duplicate protection
 
-The subject names the combined model and SPY total-return proxy when a verified one-session return is available. The fallback subject identifies the core. Both formats show eligible forward returns and arithmetic excess using adjusted SPY levels on the same two closes. Dates include the weekday. A delayed combined release gets a dated status line and the current core report can still run. Signal snapshots retain their own observation and execution dates.
+Both scheduled copies wait for the combined close and signals for the same completed US session as the core. The combined release must supply a verified daily return and each eligible comparison on the core table's valuation dates, with adjusted SPY marks at both endpoints. Periods starting before the forward record are omitted from this check. A late combined release holds the report until a later check succeeds. A delay notice and a full report have separate delivery records for each recipient. Dates include the weekday. An unsent preview can still show pending data.
 
 The sender uses the existing `GMAIL_USER` and `GMAIL_APP_PASSWORD` repository secrets. `MORNING_REPORT_TO` selects the owner. Setting a distinct `MORNING_SHARED_TO` secret enables a separate daily email, attachment and delivery receipt. The shared copy uses published portfolio figures. Private briefing content requires explicit authorisation and the repository variable `MORNING_SHARE_BRIEFING=true`. The owner retains the risk-trial checkpoint.
 
@@ -160,7 +160,7 @@ If a valid companion causes a rendering/content-guard failure, the job retries
 once without commentary, reruns every report guard, and records the omission.
 The existing producer runs Monday-Saturday around 07:00 Singapore time, covering
 the Saturday review of the Friday US close. No prior news is recycled.
-The 09:00 target, 11:00 delay notice and durable send ledger remain unchanged.
+The shared copy uses the 09:00 target, 14:00 delay threshold and its own delivery records.
 
 Contract and producer rules: [X_BRIEFING_CONTRACT.md](X_BRIEFING_CONTRACT.md).
 Preview with `python scripts/deliver_morning.py --preview --market-context
