@@ -46,7 +46,7 @@ jobs:
           secure: true
           username: ${{ secrets.GMAIL_USER }}
           password: ${{ secrets.GMAIL_APP_PASSWORD }}
-          subject: '[SMOKE] Multi-Strategy monitor alert mail path OK'
+          subject: '[Multi-Strategy Portfolio] [SMOKE] Multi-Strategy monitor alert mail path OK'
           to: ${{ secrets.GMAIL_USER }}
           from: 'Multi-Strategy Monitor Ops <${{ secrets.GMAIL_USER }}>'
           body: |

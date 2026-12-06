@@ -131,7 +131,7 @@ jobs:
           secure: true
           username: ${{ secrets.GMAIL_USER }}
           password: ${{ secrets.GMAIL_APP_PASSWORD }}
-          subject: '[WARN] Multi-Strategy monitor — ${{ steps.capture.outputs.summary }}'
+          subject: '[Multi-Strategy Portfolio] [WARN] Multi-Strategy monitor — ${{ steps.capture.outputs.summary }}'
           # Ops alerts go to the operator only.
           to: ${{ secrets.GMAIL_USER }}
           from: 'Multi-Strategy Monitor Ops <${{ secrets.GMAIL_USER }}>'
@@ -188,7 +188,7 @@ jobs:
           secure: true
           username: ${{ secrets.GMAIL_USER }}
           password: ${{ secrets.GMAIL_APP_PASSWORD }}
-          subject: '[FAIL] Multi-Strategy monitor did not publish — dashboard frozen at last state'
+          subject: '[Multi-Strategy Portfolio] [FAIL] Multi-Strategy monitor did not publish — dashboard frozen at last state'
           to: ${{ secrets.GMAIL_USER }}
           from: 'Multi-Strategy Monitor Ops <${{ secrets.GMAIL_USER }}>'
           body: |

@@ -168,7 +168,7 @@ def report_subject(r):
     result = f'{label} {pct(row["model"])}'
     if row.get('SPY') is not None:
         result += f' vs S&P 500 proxy {pct(row["SPY"])}'
-    return f'Paper portfolio | {result} | {close_label(r["nav_date"])}'
+    return f'[Multi-Strategy Portfolio] {result} | {close_label(r["nav_date"])}'
 
 
 def email_digest(r, preview=False):

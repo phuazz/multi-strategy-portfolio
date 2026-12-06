@@ -304,7 +304,7 @@ def main():
         body=(out/'report.txt').read_text(encoding='utf-8')
         deliver_once(ledger,delivery_key+'-report',subject,body,html,pdf,send_smtp,now,trial=trial)
     else:
-        subject=f'Paper portfolio | Data delayed | {close_label(expected)}'
+        subject=f'[Multi-Strategy Portfolio] Data delayed | {close_label(expected)}'
         body=f'The morning report is waiting for verified data for the US close {expected}.\n'+'\n'.join(reasons)+f'\nThe full report and PDF will follow when the checks pass.\n{PAGE}'
         html=delay_html(expected,reasons)
         (out/'delay.html').write_text(html,encoding='utf-8')

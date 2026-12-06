@@ -150,7 +150,7 @@ def test_subject_identifies_combined_or_core_and_omits_missing_proxy():
     core = {'period':'1 session', 'model':.005, 'SPY':.02}
     combined = dict(core, model=.01)
     report = dict(nav_date='2027-01-04', performance=[core], combined_performance={'rows':[combined]})
-    assert report_subject(report) == 'Paper portfolio | Combined +1.00% vs S&P 500 proxy +2.00% | 4 Jan 2027 (Mon)'
+    assert report_subject(report) == '[Multi-Strategy Portfolio] Combined +1.00% vs S&P 500 proxy +2.00% | 4 Jan 2027 (Mon)'
     report['combined_performance']['rows'] = []
     assert 'Core +0.50%' in report_subject(report)
     core['SPY'] = None

@@ -64,7 +64,7 @@ jobs:
           secure: true
           username: ${{ secrets.GMAIL_USER }}
           password: ${{ secrets.GMAIL_APP_PASSWORD }}
-          subject: '[SENTINEL] Multi-Strategy monitor: deployed dashboard is stale or unreachable'
+          subject: '[Multi-Strategy Portfolio] [SENTINEL] Multi-Strategy monitor: deployed dashboard is stale or unreachable'
           to: ${{ secrets.GMAIL_USER }}
           from: 'Multi-Strategy Monitor Ops <${{ secrets.GMAIL_USER }}>'
           body: |
