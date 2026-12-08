@@ -1,10 +1,10 @@
 {
   "contract_version": "1",
   "emitted_by": "multi-strategy-portfolio",
-  "emitted_at": "2026-12-06T16:01:36+00:00",
+  "emitted_at": "2026-12-08T04:49:17+00:00",
   "signals": {
     "monitor_health": {
-      "as_of": "2026-12-04",
+      "as_of": "2026-12-07",
       "state": "ok",
       "value": 11,
       "zone": "worst feed lag 1 of 8 bdays",
@@ -14,7 +14,7 @@
       "licence": "public",
       "action_hint": "none",
       "source_file": "docs/data/portfolio-multi-strategy-portfolio.json",
-      "computed_at": "2026-12-06T16:00:46Z",
+      "computed_at": "2026-12-08T04:48:43Z",
       "cadence": "daily"
     }
   }
