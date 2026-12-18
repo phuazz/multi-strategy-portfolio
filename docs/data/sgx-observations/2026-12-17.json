@@ -1,0 +1,16 @@
+{
+  "symbol": "ES3.SI",
+  "currency": "SGD",
+  "session": "2026-12-17",
+  "previous_session": "2026-12-16",
+  "previous_adjusted": 4.8460001945495605,
+  "close": 4.7729997634887695,
+  "sgx_price": 4.773,
+  "yahoo_price": 4.773,
+  "field": "previous close",
+  "sgx_quote_utc": "2026-12-18T02:24:00+00:00",
+  "yahoo_quote_utc": "2026-12-18T02:15:03+00:00",
+  "acquired_at": "2026-12-18T02:25:35.158406+00:00",
+  "sgx_source": "https://api.sgx.com/securities/v1.1",
+  "yahoo_source": "https://query1.finance.yahoo.com/v8/finance/chart/ES3.SI"
+}
