@@ -1,0 +1,13 @@
+{
+  "status": "sending",
+  "attempted_at_utc": "2026-12-19T23:32:23.791825+00:00",
+  "content_sha256": "6c9a4438c2d8e5613fe094922bbf428754fe047901426d61c48e669dda11c521",
+  "run_id": "approved-manual-recovery",
+  "risk_trial": {
+    "reviews": 3,
+    "cycle": "2026-12-14",
+    "weekly": "3c718ebbfa74c1192379baf485398573af7d550e",
+    "last": "3c718ebbfa74c1192379baf485398573af7d550e",
+    "unavailable": false
+  }
+}
