@@ -371,17 +371,26 @@ function plot(el, traces, layout){ Plotly.react(el, traces, layout, PLOT_CFG); }
 
 /* ============================ data loading ============================ */
 async function bootstrap(){
-  const aggregateFetch=fetch('data/combined-model.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).catch(()=>null);
+  const loadModel=name=>fetch('data/'+name+'.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).catch(()=>null);
+  const aggregateFetch=loadModel('combined-model');
+  const valuationFetch=loadModel('combined-valuation');
+  async function latestModel(){
+    const [base,v]=await Promise.all([aggregateFetch,valuationFetch]);
+    return v?.valuation_only===true && v.version===1 && base?.as_of===v.decision_as_of &&
+      v.as_of>base.as_of && v.as_of===DS?.meta?.live_asOf && v.core_source===DS.meta.source_commit &&
+      v.trail?.at(-1)?.nav===v.nav && v.performance?.some(r=>r.period==='1 session'&&r.end===v.as_of)
+      ? v : base;
+  }
   try{
     const resp = await fetch(DATA_FILE, {cache:'no-cache'});
     if(!resp.ok) throw new Error('HTTP '+resp.status);
     DS = await resp.json();
   }catch(e){
-    combined=await aggregateFetch;
+    combined=await latestModel();
     renderTabBar();renderTab();renderFooter();
     return;
   }
-  combined=await aggregateFetch;
+  combined=await latestModel();
   state.benchmarks = Object.keys(DS.equity.benchmarks||{}).filter(k=>DS.equity.benchmarks[k].default);
   if(!state.benchmarks.length) state.benchmarks=['SPY'];
   renderHeadline(); renderKPIs(); renderTabBar(); renderFooter(); renderTab(); startHealthClock();
@@ -712,12 +721,17 @@ function combinedStatus(){
   if(!combined || combined.version!==1 || !Object.keys(combinedNames).every(k=>combined.strategies?.[k])) return 'Combined figures are unavailable.';
   if(!DS) return 'The core publication is unavailable for a date check.';
   if(combined.as_of!==(DS.meta.live_asOf||DS.meta.asOf)) return 'The combined and core publications have different closing dates.';
+  if(combined.valuation_only) return '';
   if(!(Date.now()<Date.parse(combined.expires_utc))) return 'The next US close has passed. A new combined mark is due.';
   return '';
 }
 function exposureSnapshot(){
   const m=combined, message=combinedStatus();
   if(!m || message==='Combined figures are unavailable.') return '<section class="card">Combined equity exposure unavailable.</section>';
+  if(m.valuation_only) return `<section class="card" data-exposure-snapshot><h2 class="card-title">Combined model equity exposure</h2>
+    <div class="exposure-line"><span>Marked equity exposure</span><strong>${num(m.equity_pct,2)}%</strong></div>
+    <p class="combined-note">Hosted valuation at ${fmtDateBracket(m.as_of)}. Model NAV ${num(m.nav,4)}.</p>
+    <p class="combined-note">Last verified instructions ${fmtDateBracket(m.decision_as_of)}. Next target pending.</p></section>`;
   const action={carry:'Carry existing positions. The reference target does not require a rebalance at this close.',reset:'Rebalance to the target at the next US close.',trim:'Reduce model equity at the next US close.'}[m.action];
   const risk=m.trim_pct>0?' At the observed marks, trim '+num(m.trim_pct,2)+' percentage points to return to 145%.':'';
   const warning=message?'<p class="combined-note" role="status"><strong>Historical snapshot.</strong> '+message+'</p>':'';
@@ -801,7 +815,7 @@ function renderCombined(){
   }
   const links='<div class="card"><div class="card-title">Inside the Breadth ETF core</div><p class="combined-note">Explore the four core sleeves and their ETFs on standalone core NAV.</p><div class="combined-links"><button class="tab" onclick="setTab(\'attribution\')">Core return attribution →</button><button class="tab" onclick="setTab(\'allocation\')">Core allocations →</button></div></div>';
   if(!m || message==='Combined figures are unavailable.'){el.innerHTML='<div class="card">Combined figures are unavailable.</div>'+corePerformanceCard(true)+links;return;}
-  const percent=x=>num(x,2)+'%', pp=x=>x==null?'—':(x>0?'+':'')+num(x,3);
+  const percent=x=>x==null?'—':num(x,2)+'%', pp=x=>x==null?'—':(x>0?'+':'')+num(x,3);
   const names=Object.entries(combinedNames);
   const lines=names.map(([k,label])=>[label,m.strategies[k]]);
   const totals={target_pct:m.target_pct,equity_pct:m.equity_pct,daily_pp:null,inception_pp:null};
@@ -2407,7 +2421,7 @@ function renderFooter(){
     '<p>For information only. This material does not constitute investment advice or an offer. Capital is at risk. Past performance does not guarantee future returns.</p>'+
     '<p>Closing valuations use published model data. Intraday quotes may be delayed or unavailable.</p>'+
     '<nav aria-label="Portfolio resources">'+(m?'<button type="button" onclick="setTab(\'method\')">Methodology</button><button type="button" onclick="setTab(\'health\')">Data health</button>':'')+source+
-    (combined?'<a href="data/combined-model.json">Combined model data</a>':'')+'<a href="#top">Back to top ↑</a></nav>';
+    (combined?'<a href="data/'+(combined.valuation_only?'combined-valuation':'combined-model')+'.json">Combined model data</a>':'')+'<a href="#top">Back to top ↑</a></nav>';
 }
 
 document.addEventListener('DOMContentLoaded', bootstrap);

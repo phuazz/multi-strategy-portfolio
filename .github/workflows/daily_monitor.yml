@@ -23,6 +23,7 @@ on:
 
 permissions:
   contents: write
+  pages: write
 
 env:
   CATCHUP_ATTEMPT: ${{ inputs.catchup_attempt || 0 }}
@@ -140,6 +141,17 @@ jobs:
           done
           echo "::error::Monitor output could not be pushed after 3 attempts."
           exit 1
+
+      - name: Ensure the refreshed monitor reaches Pages
+        if: steps.source.outputs.rebuild == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          read -r status commit < <(gh api "repos/$GITHUB_REPOSITORY/pages/builds/latest" --jq '[.status,.commit] | @tsv')
+          if [[ "$status" == "built" && "$commit" == "$(git rev-parse HEAD)" ]]; then exit 0; fi
+          if [[ "$status" != "queued" && "$status" != "building" ]]; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds" --silent
+          fi
 
       - name: Report upstream recovery status
         run: python scripts/catchup_refresh.py schedule --attempt "$CATCHUP_ATTEMPT"

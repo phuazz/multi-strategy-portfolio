@@ -418,9 +418,9 @@ def report_pdf(r, path, preview=False):
                            BarValue(benchmark,scale),excess(core or {}),excess(combined or {}),
                            BarValue(core.get('AOR'),scale) if core else '-'])
     t(['Period','Start','Core','Combined','S&P 500\nTR proxy','Core\nexcess','Combined\nexcess','Global\n60/40'],table_rows,
-      [width*x for x in (.095,.22,.09,.12,.115,.115,.135,.11)],padding=3)
+      [width*x for x in (.11,.205,.09,.12,.115,.115,.135,.11)],padding=3)
     p(f'All periods end {close_label(r["nav_date"])}. USD returns. Excess is each model minus SPY in percentage points. Bars share a 0–{scale:.1%} scale. Global 60/40 uses AOR.','small')
-    p('Sources: published core NAV, combined forward NAV after costs and adjusted ETF closes. '+escape(inception_note(section) or section.get('note','')),'small')
+    p('Sources: published core NAV, combined forward NAV after costs and adjusted ETF closes. '+escape(section.get('note') or inception_note(section) or ''),'small')
     if any(row.get('SPY') is None for row in combined_rows.values()):
         p('SPY unavailable on matched closes.','small')
     if not r.get('portfolio_only'):

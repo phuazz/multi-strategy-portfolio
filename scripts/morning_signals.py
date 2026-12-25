@@ -90,7 +90,7 @@ class CombinedPending(ValueError):
     """Safe reason for holding the scheduled report or notifying its recipients."""
 
 
-def fetch_combined(day, now, spy, *, required_periods=None):
+def fetch_combined(day, now, spy, *, required_periods=None, core_blob=None):
     """Scheduled delivery requires the same combined release that supplies the report rows."""
     errors = (requests.RequestException, KeyError, TypeError, ValueError, OverflowError)
     result = {'combined_signals': [f'Combined signals unavailable for {close_label(day)}.'],
@@ -105,6 +105,23 @@ def fetch_combined(day, now, spy, *, required_periods=None):
         return result
     try:
         result['combined_signals'] = signal_lines(data, day)
+        if core_blob and data["as_of"] < day:
+            from hosted_valuation import check_release
+            try:
+                response = requests.get(PAGE+'data/combined-valuation.json', params={'mail_check':now.isoformat()}, timeout=12)
+                response.raise_for_status()
+                release = response.json()
+                check_release(release,data,day,core_blob)
+            except errors:
+                # Retain the primary pending verdict and the existing delivery deadline.
+                pass
+            else:
+                data = release
+                dates = data["signal_dates"]
+                result["combined_signals"] = [
+                    f"Valued through {close_label(day)} using verified positions. Next target pending.",
+                    f"Last signals from Sentiment {close_label(dates['sentiment'])} and US breadth {close_label(dates['thrust'])}."
+                ]
     except errors:
         if required_periods is not None:
             raise CombinedPending(f'Combined close or signals could not be verified for {close_label(day)}.') from None
@@ -113,6 +130,8 @@ def fetch_combined(day, now, spy, *, required_periods=None):
     except errors:
         if required_periods is not None:
             raise CombinedPending(f'Combined returns could not be verified for {close_label(day)}.') from None
+    if data.get("valuation_only"):
+        result["combined_performance"]["note"] = "Hosted valuation from verified positions. No new target."
     if required_periods is not None:
         section = result['combined_performance']
         if not section['rows']:

@@ -269,7 +269,8 @@ def main():
             report=build(d,now,market_context=context)
             report['portfolio_only'] = args.shared and os.environ.get('SHARE_BRIEFING') != 'true'
             report.update(fetch_combined(report['nav_date'],now,d['equity']['benchmarks'].get('SPY',{}),
-                                         required_periods=None if args.preview else report['performance']))
+                                         required_periods=None if args.preview else report['performance'],
+                                         core_blob=git_blob(response.content) if isinstance(getattr(response,"content",None),bytes) else None))
             if ledger and not reasons and not args.shared:
                 state = ledger.trial_state(expected)
                 blob = git_blob(response.content)

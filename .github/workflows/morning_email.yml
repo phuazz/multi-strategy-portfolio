@@ -23,6 +23,7 @@ on:
 
 permissions:
   contents: write
+  pages: write
 
 concurrency:
   group: morning-portfolio-email
@@ -62,6 +63,18 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python scripts/deliver_morning.py --check-ledger
+      - name: Test the valuation guards before any publication
+        if: steps.clock.outputs.mode == 'check' || steps.receipts.outputs.complete == 'false'
+        run: python -m pytest tests/test_hosted_valuation.py -q
+      - name: Value verified positions independently of the signal refresh
+        if: steps.clock.outputs.mode == 'check' || steps.receipts.outputs.complete == 'false'
+        continue-on-error: ${{ inputs.verify_only != true }}
+        timeout-minutes: 3
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          COMBINED_MARK_SEED: ${{ secrets.COMBINED_MARK_SEED }}
+          VERIFY_ONLY: ${{ inputs.verify_only }}
+        run: python scripts/hosted_valuation.py
       - name: Check the two deployed closes without sending
         id: preflight
         if: steps.clock.outputs.mode == 'check'

@@ -253,6 +253,10 @@ market commentary to the email and PDF only. Actual research stays outside the
 public repository, dashboard and Actions artifacts; missing context does not
 block a fresh quantitative report.
 
+GitHub can value the last verified paper book between private signal updates.
+The hosted valuation carries no new target and stops at the first unverified
+decision, fill or price. Reconnection checks both daily and cumulative NAV.
+
 The [morning email](MORNING_REPORT.md) is delivered by GitHub after both model closes,
 benchmarks and portfolio coverage pass freshness checks. It targets 09:00 Singapore
 time Tuesday-Saturday, sends one delay notice per recipient from 14:00 if needed, and attaches a

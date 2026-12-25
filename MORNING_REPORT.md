@@ -23,24 +23,64 @@ keys both recipients' independent receipts, including on holidays. Only a sent
 report for each route allows the workflow to skip both. A delay receipt never
 blocks the full report. A pending send requires manual reconciliation.
 
-Hosted checks and notices run with the personal computer offline. The private
-combined book, licensed breadth inputs and new weekly holdings still require the
-private machine. A missing publication keeps delivery pending. No assumed signal
-or estimated combined return can replace it. When the machine reconnects,
-publish the missing inputs through the existing guarded processes. A subsequent
-check uses the latest completed session. The workflow does not mail old backlogs.
+## Hosted valuation while the private engine is offline
 
-For a hosted diagnostic, run Morning portfolio email with `verify_only=true`.
-The check reports ready or pending and does not fetch private commentary, write
-delivery receipts or send mail. It cannot dispatch a monitor refresh manually.
+The private engine remains the source of new instructions. Its publication
+takes precedence when it reaches the required session. A separate hosted
+valuation can extend the last verified book without issuing a new target.
+The dashboard, email and PDF distinguish the two. A hosted mark identifies
+the last signal dates and the exact public core snapshot. It cannot supply
+a new allocation to a trading process.
 
-The gate fetches the **deployed** dataset, then requires the official NAV observations
-and the S&P 500, global balanced-fund and Treasury-bill proxy series to end on the
-last completed NYSE session. Health, consistency and reconciliation must pass.
-Executed portfolio coverage must reach the latest required weekly core fill. The
-deployed engine blob manifest must match the current engine publication. A successful
-refresh job or a green badge alone does not satisfy the gate. The NYSE calendar
-handles holidays and daylight saving; there is no invented return on a closed day.
+The private publisher provisions `COMBINED_MARK_SEED` using the approved
+closing balances, prior NAVs, last authorised instruction, a conservative
+expiry and a fresh encryption key. Never print or commit the checkpoint.
+Continuation state is encrypted on the delivery state branch. The public
+`combined-valuation.json` contains aggregate returns, exposure, contributions
+and public source references only. A retry after interruption uses the same
+encrypted closing record. The core and signal publications must still agree
+before a conditional update. Each new verified private publication supersedes
+the preceding hosted valuation and refreshes the checkpoint.
+
+The first close settles the previously instructed action after marking
+the old book. Subsequent closes can carry only inside the same execution
+week and before any possible breadth change. A current weekly core anchor
+is still mandatory. Missing sessions, unverified fills, missing prices,
+unreconciled changes and expired decisions keep the report pending.
+A changed opening level is accepted only within the existing rounding
+or prior-return tolerance of 0.10 bp. Larger return revisions still need
+specific approval. No change is made to a booked historical return.
+
+The synthetic futures leg earns the S&P 500 adjusted proxy return on
+opening notional less bill financing and the annual spread accrued over
+calendar days. Only variation enters NAV. Cash earns or pays its applicable
+rate. Any reset is costed on actual external turnover after marking the
+session. Treasury funding uses exact sessions, the issuer ex-date and
+distribution and a corroborating adjusted return. A half-cent refinement
+requires the last regular five-minute close and the opening print of the
+first subsequent bar to agree at the half-cent boundary within the daily
+rounding interval. That is a pricing estimate, not an auction feed.
+The issuer table, exchange calendar and both bars must be available when
+the funding leg is held. Never substitute the rounded dashboard return.
+
+The private machine checks the hosted trail against its own marks when
+it reconnects. A daily or cumulative NAV difference above 0.10 bp stops
+automatic reconciliation for review. A missing new signal still requires
+the private machine. The 14:00 delay notices and later recovery remain
+independent for both recipients. No stale return is sent as a fresh close.
+
+Run Morning portfolio email with `verify_only=true` to test the configured
+checkpoint without sending email, changing the ledger or publishing.
+The workflow checks public funding and the private continuation mechanism
+when the primary book is current. A current primary close does not exercise
+a new hosted fill. For a pending primary close, the hosted calculation is
+read-only and the separate readiness result describes the deployed page.
+
+The gate requires the official NAV and required benchmarks on the same
+last completed NYSE session. Health, consistency and reconciliation must
+pass. Executed portfolio coverage must reach the latest weekly core fill.
+The deployed engine manifest must match the current engine publication.
+The calendar includes holidays and early closes.
 
 If a scheduled email check finds that the engine has published new inputs, it
 requests one source-change probe when the monitor is idle. The monitor verifies

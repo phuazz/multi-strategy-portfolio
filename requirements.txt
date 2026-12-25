@@ -12,3 +12,4 @@ pandas_market_calendars>=4.4   # true NYSE calendar for capture check + sentinel
 # behaviour fixed in eb432a1, and skipping them in CI would drop exactly the
 # coverage that commit added.
 matplotlib>=3.7
+cryptography>=44
