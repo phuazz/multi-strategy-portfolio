@@ -89,6 +89,23 @@ def alert_decision(blob, verdict, expected, acknowledged):
     return bool(added), sorted(set(gaps)), added
 
 
+def routine_price_wait(blob, verdict, now):
+    """Only defer the sole one-session price lag during automated recovery."""
+    from morning_clock import phase
+    h = blob.get("health", {})
+    price = "Price / NAV (live_track)"
+    feeds = h.get("feeds", [])
+    messages = h.get("messages", [])
+    return (phase(now) in ("prices", "check", "morning")
+            and verdict.get("status") == "warn" and verdict.get("lag") == 1
+            and verdict.get("book_level") == "ok"
+            and all(h.get(k) is True for k in ("benchmark_ok", "consistency_ok", "reconcile_ok"))
+            and any(f.get("feed") == price and f.get("asOf") == blob["meta"]["live_asOf"]
+                    and f.get("level") == "stale" for f in feeds)
+            and all(f.get("feed") == price or f.get("level") == "ok" for f in feeds)
+            and len(messages) == 1 and messages[0].startswith(price + " is 1 NYSE session behind "))
+
+
 def write_github_output(values: dict[str, str], detail: str) -> None:
     """Append step outputs for the conditional warn-email step. No-op
     outside GitHub Actions."""
@@ -123,7 +140,7 @@ def main() -> int:
             if not isinstance(known, list) or not all(isinstance(g, str) for g in known):
                 raise ValueError("invalid capture-warning receipt")
             notify, remaining, added = alert_decision(blob, verdict, expected, known)
-            verdict.update(notify=notify, added=added)
+            verdict.update(notify=notify, added=added, routine=routine_price_wait(blob, verdict, now))
             if remaining:
                 proposed[pid] = remaining
             else:
@@ -155,6 +172,8 @@ def main() -> int:
     write_github_output(
         {"capture_warn": "true" if worst == "warn" and any(r["notify"] for r in results) else "false",
          "new_history_gap": "true" if any(r["added"] for r in results) else "false",
+         "routine_wait": "true" if worst == "warn" and all(
+             r["status"] == "ok" or r.get("routine") for r in results) else "false",
          "capture_status": worst, "summary": summary},
         detail,
     )

@@ -3,13 +3,19 @@ name: Morning portfolio email
 on:
   schedule:
     # UTC; Singapore is UTC+8 with no daylight-saving change.
-    - cron: '0,15,30,45 1-5 * * 2-6'  # 09:00 target; quarter-hour readiness checks
-    - cron: '0 6-15 * * 2-6'           # 14:00 SGT delay notice; hourly recovery to 23:00
+    # Early wake-ups absorb some delayed starts. Actual Singapore time gates every send.
+    - cron: '0,30 21-23 * * 1-5'
+    - cron: '0,30 0-5 * * 2-6'   # 08:30 preflight, 09:00 first delivery
+    - cron: '0 6-15 * * 2-6'     # 14:00 notice, then hourly recovery through 23:00
   workflow_run:
     workflows: ['Daily monitor refresh', 'pages-build-deployment']
     types: [completed]
   workflow_dispatch:
     inputs:
+      verify_only:
+        description: 'Check the published core and combined dates without email or private context'
+        type: boolean
+        default: false
       context_check_only:
         description: 'Read-only private briefing transport check; no email'
         type: boolean
@@ -25,7 +31,7 @@ concurrency:
 jobs:
   deliver:
     outputs:
-      source_changed: ${{ steps.delivery.outputs.source_changed }}
+      source_changed: ${{ steps.delivery.outputs.source_changed || steps.preflight.outputs.source_changed }}
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 12
@@ -33,7 +39,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
+      - name: Check the actual Singapore time before installing dependencies
+        id: clock
+        env:
+          VERIFY_ONLY: ${{ inputs.verify_only }}
+          CONTEXT_ONLY: ${{ inputs.context_check_only }}
+        run: python scripts/morning_clock.py
       - uses: actions/setup-python@v5
+        if: steps.clock.outputs.mode != 'skip'
         with:
           python-version: '3.12'
           cache: pip
@@ -41,14 +54,30 @@ jobs:
             requirements.txt
             requirements-mail.txt
       - name: Install reporting dependencies
+        if: steps.clock.outputs.mode != 'skip'
         run: pip install -r requirements-mail.txt pytest
+      - name: Check both delivery receipts before starting the browser
+        id: receipts
+        if: steps.clock.outputs.mode == 'deliver'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python scripts/deliver_morning.py --check-ledger
+      - name: Check the two deployed closes without sending
+        id: preflight
+        if: steps.clock.outputs.mode == 'check'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python scripts/deliver_morning.py --check-ready
       - name: Install the layout-check browser
+        if: steps.clock.outputs.mode == 'context' || steps.receipts.outputs.complete == 'false'
         run: python -m playwright install --with-deps chromium
       - name: Verify the delivery guards
         id: guards
-        run: python -m pytest tests/test_morning_report.py tests/test_morning_delivery.py tests/test_morning_visuals.py tests/test_morning_risk_trial.py tests/test_historical_attribution.py tests/test_return_context.py tests/test_etf_return_context.py tests/test_portfolio_commentary.py tests/test_private_market_context.py -q
+        if: steps.clock.outputs.mode == 'context' || steps.receipts.outputs.complete == 'false'
+        run: python -m pytest tests/test_morning_clock.py tests/test_morning_report.py tests/test_morning_delivery.py tests/test_morning_visuals.py tests/test_morning_risk_trial.py tests/test_historical_attribution.py tests/test_return_context.py tests/test_etf_return_context.py tests/test_portfolio_commentary.py tests/test_private_market_context.py -q
       - name: Check deployed data and deliver once
         id: delivery
+        if: steps.guards.outcome == 'success' && (steps.clock.outputs.mode == 'context' || steps.clock.outputs.mode == 'deliver')
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
@@ -64,7 +93,7 @@ jobs:
             python scripts/deliver_morning.py --send
           fi
       - name: Deliver the verified shared copy once
-        if: ${{ !cancelled() && steps.guards.outcome == 'success' && inputs.context_check_only != true }}
+        if: ${{ !cancelled() && steps.guards.outcome == 'success' && steps.clock.outputs.mode == 'deliver' }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GMAIL_USER: ${{ secrets.GMAIL_USER }}

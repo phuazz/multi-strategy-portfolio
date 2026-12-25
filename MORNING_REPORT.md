@@ -5,12 +5,34 @@ workflow `morning_email.yml`. The local Codex email automation is paused.
 
 ## Delivery rule
 
-Singapore time, Tuesday-Saturday: 09:00 is the earliest target, with checks every
-15 minutes until 14:00. If verification still fails at or after 14:00, send each recipient one short
-delay notice without stale performance figures or a stale PDF. Continue hourly
-through 23:00 and send the full report once ready. Successful dashboard refresh and
-Pages workflows also trigger a readiness check within the delivery window.
-GitHub can delay or drop cron jobs; these are targets, not exact-time guarantees.
+The hosted schedule targets Tuesday–Saturday in Singapore time.
+
+| Time | Check |
+| --- | --- |
+| 05:30 | The upstream engine marks the last verified holdings. |
+| 07:30 | Retry a missing engine close and refresh the monitor and benchmarks. |
+| 08:30 | Check the deployed core, combined close and matched return windows without sending. |
+| 09:00–13:30 | Retry every 30 minutes. Send the verified email and PDF once per recipient. |
+| 14:00 | If still pending, send one delay notice per recipient with no stale figures or PDF. |
+| Through 23:00 | Continue hourly email checks. Send the full report once verified. |
+
+GitHub can queue or drop scheduled runs. The workflow tests the actual Singapore
+clock at startup and again before sending. Early wake-ups and successful monitor
+and Pages runs provide additional opportunities. The last completed NYSE session
+keys both recipients' independent receipts, including on holidays. Only a sent
+report for each route allows the workflow to skip both. A delay receipt never
+blocks the full report. A pending send requires manual reconciliation.
+
+Hosted checks and notices run with the personal computer offline. The private
+combined book, licensed breadth inputs and new weekly holdings still require the
+private machine. A missing publication keeps delivery pending. No assumed signal
+or estimated combined return can replace it. When the machine reconnects,
+publish the missing inputs through the existing guarded processes. A subsequent
+check uses the latest completed session. The workflow does not mail old backlogs.
+
+For a hosted diagnostic, run Morning portfolio email with `verify_only=true`.
+The check reports ready or pending and does not fetch private commentary, write
+delivery receipts or send mail. It cannot dispatch a monitor refresh manually.
 
 The gate fetches the **deployed** dataset, then requires the official NAV observations
 and the S&P 500, global balanced-fund and Treasury-bill proxy series to end on the
@@ -34,9 +56,9 @@ state, reconciliation failures and unclassified warnings still hold delivery.
 A missing recent Singapore comparator close is recoverable when Yahoo and SGX
 identify the same completed session and SGD price and the prior adjusted basis
 matches. The monitor archives the observation in `docs/data/sgx-observations/`
-and checks it on reuse. The existing hourly source probe also retries missing
-benchmark tails when the published engine NAV is current, at least two hours
-after the prior build and within two UTC dates of the NAV. Each such retry
+and checks it on reuse. Source probes retry missing benchmark tails
+when the published engine NAV is current and within two UTC dates of the NAV.
+They use half-hour slots from 07:30 until 14:00 and two-hour spacing otherwise. Each such retry
 makes one benchmark fetch. An unresolved historical gap alone has no retry.
 
 ## Delivery and duplicate protection

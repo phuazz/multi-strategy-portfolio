@@ -198,21 +198,13 @@ copies it to `docs/index.html` and writes the dataset to `docs/data/`. Never edi
 
 ## Automation
 
-`.github/workflows/daily_monitor.yml` retains its Mon–Fri 23:40 UTC and Sunday 07:00 UTC
-full builds. It also probes the engine hourly, at minute 17. The probe compares Git blob
-identities for the five required feeds and four sleeve histories against the dataset's
-`meta.source_blobs`. Only a changed consumed file triggers the hourly build; unrelated
-engine commits do not install dependencies, rebuild or commit output. GitHub can delay
-scheduled jobs, so hourly is a target cadence, not a delivery guarantee.
-
-If a completed build still has stale Price/NAV or executed-book coverage, it can
-request a bounded follow-up directly through this repository's workflow-dispatch
-API. Each follow-up waits up to 20 minutes for consumed engine files to change,
-then rebuilds only on change. Recovery stops as soon as those feeds are current.
-Eight follow-ups are the limit; an exhausted chain fails visibly for operator
-action. Intermediate follow-ups do not repeat the initial stale-capture email.
-The job budget includes both this source wait and the separate benchmark wait.
-Unrelated stale feeds do not start a recovery chain. Hourly cron remains a fallback.
+The daily monitor builds at 07:30 Singapore time Tuesday–Saturday and 15:00
+on Sunday. Additional probes run at 08:30 and every half-hour from 09:00
+through 14:00, alongside the hourly probe at minute 17. Each compares the
+consumed Git blob identities against `meta.source_blobs`. A changed input or
+a due missing benchmark mark triggers a rebuild. Probes never start a chain
+of follow-up monitors. See [delivery rules](MORNING_REPORT.md) for timing,
+private feed dependencies and the hosted read-only check.
 
 Each build resolves the engine commit first, fetches all inputs at that immutable SHA,
 and verifies each Git blob hash before parsing. A failed API lookup or a failed download
@@ -274,6 +266,8 @@ delivery. The local Codex email schedule is paused to prevent duplicate delivery
 The capture check keeps a dashboard-only historical price or FX gap visible in
 Data Health. The workflow emails each newly missing observation and records it in
 `ops/capture_warnings.json` after the mail step succeeds. Resolved observations
-leave the receipt so a recurrence warns again. A late valuation, stale book or
-unclassified warning retains its normal alert path. The initial receipt records
+leave the receipt so a recurrence warns again. During scheduled morning recovery, an isolated one-session NAV lag with
+verified holdings, benchmarks and reconciliation remains visible in Data Health
+and the run log. The 14:00 delivery check notifies both recipients if pending.
+Other capture failures and new historical gaps retain their alert paths. The initial receipt records
 the Singapore FX observation already reported by monitor run 45777620938.

@@ -2,43 +2,17 @@ name: Daily monitor refresh
 
 # Rebuilds the monitor from the upstream breadth-thrust-etf engine outputs.
 #
-# Timing: Mon-Fri 23:40 UTC (moved from 22:10 on 2026-07-03). The engine's
-# daily mark-to-market is SCHEDULED at 21:30 UTC but GitHub fires crons
-# late: its publishes were measured landing 22:35-23:18 UTC. A 22:10
-# monitor cron firing promptly could therefore fetch BEFORE the engine
-# published and bake yesterday's data as latest — a green run, no banner
-# (the price budget tolerates 1 day), silently wrong. 23:40 clears the
-# engine's observed tail; the capture-integrity step below emails if the
-# residual tail is ever hit. With this repo's own cron delays (measured
-# 62-90 min) the job lands ~00:40-01:10 UTC = 08:40-09:10 SGT.
-#
-# Sunday (added 2026-09-06): the engine's weekend run RESTATES the deployed
-# history (its 2026-09-06 run moved the series start and the whole path) and
-# its factsheet email goes out the same day, so a Mon-Fri-only cadence left
-# this page on the previous vintage until Monday night — the two surfaces
-# disagreed on YTD for a day and a half. 07:00 UTC (15:00 SGT) clears the
-# engine's Sunday 01:00 UTC scheduled run and the factsheet send that
-# follows it; the same cron-delay tail applies.
-#
-# The cron clears the ENGINE's publish tail but lands inside the market-data
-# VENDOR's: yfinance posted the 2026-09-08 US bar between 01:30 and 02:03 UTC,
-# after that night's build, which then published a 2026-09-08 NAV against a
-# 2026-09-04 benchmark. The build step waits for that tail instead of moving the
-# cron later and delaying every healthy day by an hour (see benchmarks.py).
-#
-# What it does NOT do: re-run the strategy. The monitor is a read-only consumer
-# of the engine's published outputs.
-# Hourly probes close the daily-build/post-fill ordering race. They install no
-# dependencies. A new consumed blob or a due external benchmark retry starts a build.
-# GitHub may delay cron delivery; the sentinel enforces the separate sync budget.
-# Recovery uses these probes too. Self-dispatch chains reset their attempt count
-# on every scheduled run, so their per-chain limit did not bound stale incidents.
-# Benchmark-only retries make one fetch and use the existing hourly trigger.
+# UTC. Rebuild at 07:30 SGT and after the Sunday engine publication.
+# Morning probes only rebuild changed inputs or a due missing benchmark.
+# Keep the hourly probe for later publications and delayed cron events.
 
 on:
   schedule:
     - cron: '17 * * * *'     # hourly source-change probe; unchanged inputs skip the build
-    - cron: '40 23 * * 1-5'   # Mon-Fri 23:40 UTC (early morning SGT)
+    - cron: '30 23 * * 1-5'   # 07:30 Singapore
+    - cron: '30 0 * * 2-6'    # 08:30
+    - cron: '0,30 1-5 * * 2-6'
+    - cron: '0 6 * * 2-6'     # 14:00
     - cron: '0 7 * * 0'       # Sun 07:00 UTC (15:00 SGT): after the engine's weekend restatement
   workflow_dispatch:
     inputs:
@@ -74,7 +48,7 @@ jobs:
         id: source
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          ONLY_IF_CHANGED: ${{ (github.event_name == 'schedule' && github.event.schedule == '17 * * * *') || inputs.catchup_attempt > 0 }}
+          ONLY_IF_CHANGED: ${{ (github.event_name == 'schedule' && github.event.schedule != '30 23 * * 1-5' && github.event.schedule != '0 7 * * 0') || inputs.catchup_attempt > 0 }}
         run: |
           if [ "$ONLY_IF_CHANGED" = "true" ]; then
             python scripts/sync_source.py --only-if-changed
@@ -122,7 +96,7 @@ jobs:
 
       - name: Email capture warning
         id: capture_mail
-        if: steps.capture.outputs.capture_warn == 'true' && (steps.capture.outputs.new_history_gap == 'true' || (steps.source.outputs.benchmark_retry != 'true' && env.CATCHUP_ATTEMPT == '0'))
+        if: steps.capture.outputs.capture_warn == 'true' && (steps.capture.outputs.new_history_gap == 'true' || ((github.event_name != 'schedule' || steps.capture.outputs.routine_wait != 'true') && steps.source.outputs.benchmark_retry != 'true' && env.CATCHUP_ATTEMPT == '0'))
         continue-on-error: true
         uses: dawidd6/action-send-mail@v3
         with:
@@ -138,10 +112,9 @@ jobs:
           body: |
             ${{ steps.capture.outputs.detail }}
 
-            The dashboard has still been published (staleness is surfaced,
-            never hidden). If the engine published late, re-run this
-            workflow via the 'Run workflow' button once the engine data
-            is on main.
+            Data Health shows the affected inputs. Scheduled probes will
+            detect a later publication. The morning report still requires
+            matching core and combined valuations.
 
             Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 

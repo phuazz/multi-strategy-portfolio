@@ -1,4 +1,4 @@
-"""Hourly source-change probe for the existing daily-monitor workflow."""
+"""Hosted source-change probe for the existing daily-monitor workflow."""
 from __future__ import annotations
 
 import argparse
@@ -6,6 +6,7 @@ import json
 import os
 from datetime import date, datetime, timedelta, timezone
 
+from morning_clock import phase
 from config import ACTIVE_PORTFOLIO_IDS, dataset_path, load_registry
 from source_revision import changed_files, resolve_snapshot
 
@@ -13,7 +14,7 @@ from source_revision import changed_files, resolve_snapshot
 def benchmark_retry(dataset, now):
     """Retry external benchmark tails while the engine NAV is current.
 
-    Python calendar months are 1-indexed. Space attempts by two hours and
+    Python calendar months are 1-indexed. Use half-hour morning slots, two hours otherwise, and
     stop two UTC dates after the NAV. Historical gaps have no retry budget.
     """
     health = dataset.get("health", {})
@@ -29,7 +30,12 @@ def benchmark_retry(dataset, now):
         return False
     checked = datetime.fromisoformat(health["checked_at_utc"].replace("Z", "+00:00"))
     age = now.date() - date.fromisoformat(nav)
-    return timedelta(0) <= age <= timedelta(days=2) and now - checked >= timedelta(hours=2)
+    wait = timedelta(hours=2)
+    if phase(now) in ("prices", "check", "morning"):
+        # One attempt per actual half-hour slot, even with late or overlapping triggers.
+        slot = now.replace(minute=30 if now.minute >= 30 else 0, second=0, microsecond=0)
+        return timedelta(0) <= age <= timedelta(days=2) and checked < slot
+    return timedelta(0) <= age <= timedelta(days=2) and now - checked >= wait
 
 
 def main() -> int:

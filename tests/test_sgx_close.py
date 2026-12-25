@@ -116,6 +116,11 @@ def test_retry_only_for_recent_unpriced_benchmark(nav, checked, now):
         {"feed":"Benchmark STI (USD) (valuation)", "versus":nav,"asOf":None}]}}
     assert sync_source.benchmark_retry(data,instant)
     assert not sync_source.benchmark_retry(data,instant + pd.Timedelta(days=4))
-    assert not sync_source.benchmark_retry(data,instant - pd.Timedelta(hours=1))
+    # The first case falls outside the morning window. The second is a morning slot.
+    earlier = instant - pd.Timedelta(hours=1)
+    assert sync_source.benchmark_retry(data, earlier) == (nav == "2025-12-31")
+    data["health"]["checked_at_utc"] = instant.isoformat()
+    assert not sync_source.benchmark_retry(data,instant + pd.Timedelta(minutes=29))
+    data["health"]["checked_at_utc"] = checked
     data["health"]["feeds"][1]["asOf"] = nav
     assert not sync_source.benchmark_retry(data,instant)

@@ -16,7 +16,7 @@ import ssl
 from datetime import datetime, timezone
 from email.message import EmailMessage
 from pathlib import Path
-from zoneinfo import ZoneInfo
+from morning_clock import delivery_window, phase
 
 import requests
 
@@ -30,15 +30,7 @@ from morning_signals import CombinedPending, close_label, fetch_combined
 from source_revision import changed_files, resolve_snapshot
 from private_market_context import fetch as fetch_context
 
-SGT=ZoneInfo('Asia/Singapore')
 STATE_BRANCH='morning-mail-state'
-
-
-def delivery_window(now):
-    if now.tzinfo is None:
-        raise ValueError('A timezone-aware clock is required')
-    local=now.astimezone(SGT)
-    return local.weekday() in (1,2,3,4,5) and local.hour >= 9
 
 
 def freshness(d, now):
@@ -80,7 +72,7 @@ def choose_action(now, ready, report_record, delay_record):
             raise RuntimeError('Uncertain prior send: review Gmail and the ledger before retrying')
     if report_record: return 'already-sent'
     if ready: return 'report'
-    if now.astimezone(SGT).hour >= 14 and not delay_record: return 'delay'
+    if phase(now) == 'recovery' and not delay_record: return 'delay'
     return 'waiting'
 
 
@@ -222,7 +214,11 @@ def main():
     ap.add_argument('--check-context',action='store_true',help='Read-only private transport check; no email')
     ap.add_argument('--output',default='data/morning-email')
     ap.add_argument('--market-context',help='Private local JSON for preview only')
+    ap.add_argument('--check-ready',action='store_true',help='Check published inputs without private context, ledger writes or mail')
+    ap.add_argument('--check-ledger',action='store_true',help='Skip rendering when both reports are already sent')
     args=ap.parse_args()
+    if (args.check_ready or args.check_ledger) and (args.send or args.preview or args.check_context or (args.check_ready and args.check_ledger)):
+        raise ValueError('Read-only checks cannot be combined with other modes')
     if args.send and args.preview: raise ValueError('Preview and send are mutually exclusive')
     if args.check_context and (args.send or args.preview):raise ValueError('Context check cannot send or preview')
     if args.market_context and not args.preview: raise ValueError('Local context requires preview mode')
@@ -230,6 +226,14 @@ def main():
     if args.send and not delivery_window(now):
         print('outside-window'); return
     expected=last_completed_session(now).isoformat()
+    if args.check_ledger:
+        ledger = GitHubLedger()
+        done = all((ledger.read(expected+suffix)[0] or {}).get('status') == 'sent'
+                   for suffix in ('-report', '-shared-report'))
+        print(f'{expected}: both reports already sent={done}')
+        with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as stream:
+            print(f'complete={str(done).lower()}', file=stream)
+        return
     delivery_key = expected+'-shared' if args.shared else expected
     out=Path(args.output); out.mkdir(parents=True,exist_ok=True)
     if args.check_context:
@@ -254,13 +258,13 @@ def main():
         snapshot=resolve_snapshot(source)
         if changed_files(d['meta'],snapshot,source):
             reasons.append('The deployed page has not yet consumed the latest engine publication')
-            if args.send and os.environ.get('GITHUB_OUTPUT'):
+            if (args.send or args.check_ready) and os.environ.get('GITHUB_OUTPUT'):
                 with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
                     output.write('source_changed=true\n')
         # Normal report generation itself guards malformed levels and live anchors.
         if not reasons or args.preview:
             context,context_status = None,'excluded_from_shared_copy'
-            if not args.shared or os.environ.get('SHARE_BRIEFING')=='true':
+            if not args.check_ready and (not args.shared or os.environ.get('SHARE_BRIEFING')=='true'):
                 context,context_status=fetch_context(d['meta']['live_asOf'],now,local_path=args.market_context)
             report=build(d,now,market_context=context)
             report['portfolio_only'] = args.shared and os.environ.get('SHARE_BRIEFING') != 'true'
@@ -279,6 +283,9 @@ def main():
         reasons=[f'Data verification failed ({type(exc).__name__})']
         if args.preview: raise
     action=choose_action(now,not reasons,report_record,delay_record)
+    if args.check_ready:
+        action='pending' if reasons else 'ready'
+        context_status='not_attempted'
     if args.preview:
         write_bundle(report,out,preview=True)
         (out/'delay.html').write_text(delay_html(expected,reasons or ['Illustrative delayed-data notice']),encoding='utf-8')
