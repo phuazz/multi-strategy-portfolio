@@ -222,6 +222,13 @@ def email_digest(r, preview=False):
         body += f'<p style="font-size:13px;color:{MUTED}">{escape(line)}</p>'
         text.extend(['', line])
 
+    if r.get('risk_update'):
+        heading = 'Combined risk and return'
+        body += '<h2>'+heading+'</h2>'
+        text.extend(['',heading])
+        for line in r['risk_update']:
+            body += '<p style="margin:4px 0;max-width:68ch">'+escape(line)+'</p>'
+            text.append(line)
     if r.get('combined_signals'):
         heading = 'Combined model signals'
         body += '<h2>'+heading+'</h2>'
@@ -566,7 +573,7 @@ def report_pdf(r, path, preview=False):
         canvas.setFillColor(colors.HexColor(MUTED))
         canvas.drawString(18*mm,17*mm,f'Model source {r["meta"]["source_commit"][:12]} | Built {r["meta"]["built_at_utc"]}')
         canvas.drawString(18*mm,12*mm,f'Personal paper portfolio | USD | NAV {r["nav_date"]}')
-        canvas.drawRightString(A4[0]-18*mm,12*mm,f'{doc.page}')
+        canvas.drawRightString(A4[0]-18*mm,12*mm,str(doc.page + (2 if r.get('risk_update') and doc.page > 2 else 0)))
     SimpleDocTemplate(str(path),pagesize=A4,rightMargin=18*mm,leftMargin=18*mm,topMargin=16*mm,bottomMargin=20*mm).build(flow,onFirstPage=footer,onLaterPages=footer)
 
 
@@ -576,4 +583,13 @@ def write_bundle(r, directory, preview=False):
     (out/'report.html').write_text(html,encoding='utf-8')
     (out/'report.txt').write_text(text,encoding='utf-8')
     report_pdf(r,out/'portfolio-review.pdf',preview)
+    if r.get('risk_update'):
+        import fitz
+        target=out/'portfolio-review.pdf'
+        with fitz.open(target) as pdf, fitz.open(out/'combined-risk.pdf') as extra:
+            if len(extra)!=2 or not 3 <= len(pdf) <= 6:
+                raise ValueError('Unexpected risk insert or base report length')
+            pdf.insert_pdf(extra,start_at=2)
+            merged=pdf.tobytes(garbage=3,deflate=True)
+        target.write_bytes(merged)
     return out

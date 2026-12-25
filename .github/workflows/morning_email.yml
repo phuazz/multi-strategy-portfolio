@@ -65,7 +65,7 @@ jobs:
         run: python scripts/deliver_morning.py --check-ledger
       - name: Test the valuation guards before any publication
         if: steps.clock.outputs.mode == 'check' || steps.receipts.outputs.complete == 'false'
-        run: python -m pytest tests/test_hosted_valuation.py -q
+        run: python -m pytest tests/test_hosted_valuation.py tests/test_rolling_risk.py tests/test_extend_risk.py tests/test_hosted_risk.py -q
       - name: Value verified positions independently of the signal refresh
         if: steps.clock.outputs.mode == 'check' || steps.receipts.outputs.complete == 'false'
         continue-on-error: ${{ inputs.verify_only != true }}
@@ -75,15 +75,17 @@ jobs:
           COMBINED_MARK_SEED: ${{ secrets.COMBINED_MARK_SEED }}
           VERIFY_ONLY: ${{ inputs.verify_only }}
         run: python scripts/hosted_valuation.py
-      - name: Check the two deployed closes without sending
+      - name: Install the layout-check browser
+        if: steps.clock.outputs.mode == 'check' || steps.clock.outputs.mode == 'context' || steps.receipts.outputs.complete == 'false'
+        run: python -m playwright install --with-deps chromium
+      - name: Check both deployed closes and render risk pages without sending
         id: preflight
         if: steps.clock.outputs.mode == 'check'
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python scripts/deliver_morning.py --check-ready
-      - name: Install the layout-check browser
-        if: steps.clock.outputs.mode == 'context' || steps.receipts.outputs.complete == 'false'
-        run: python -m playwright install --with-deps chromium
+          MORNING_RISK_HISTORY: ${{ secrets.MORNING_RISK_HISTORY }}
+          VERIFY_ONLY: ${{ inputs.verify_only }}
+        run: python scripts/deliver_morning.py --check-ready --check-render
       - name: Verify the delivery guards
         id: guards
         if: steps.clock.outputs.mode == 'context' || steps.receipts.outputs.complete == 'false'
@@ -93,6 +95,7 @@ jobs:
         if: steps.guards.outcome == 'success' && (steps.clock.outputs.mode == 'context' || steps.clock.outputs.mode == 'deliver')
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          MORNING_RISK_HISTORY: ${{ secrets.MORNING_RISK_HISTORY }}
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           MORNING_REPORT_TO: ${{ secrets.MORNING_REPORT_TO }}
@@ -109,6 +112,7 @@ jobs:
         if: ${{ !cancelled() && steps.guards.outcome == 'success' && steps.clock.outputs.mode == 'deliver' }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          MORNING_RISK_HISTORY: ${{ secrets.MORNING_RISK_HISTORY }}
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           MORNING_REPORT_TO: ${{ secrets.MORNING_SHARED_TO }}

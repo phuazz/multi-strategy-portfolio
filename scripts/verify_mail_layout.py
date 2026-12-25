@@ -58,7 +58,7 @@ def verify_html(path):
 def verify_pdf(path):
     import fitz
     doc=fitz.open(path)
-    assert 3 <= len(doc) <= 6, f'PDF has {len(doc)} pages, expected 3-6 for the complete holdings dossier'
+    assert 3 <= len(doc) <= 8, f'PDF has {len(doc)} pages, expected 3-8 for the complete holdings dossier'
     for page in doc:
         assert abs(page.rect.width-595.276)<1 and abs(page.rect.height-841.89)<1,'PDF is not A4'
         assert page.get_text().strip(),'Empty PDF page'
@@ -96,6 +96,17 @@ def verify_attribution_content(report, pdf_path, html_path):
     plain=Path(html_path).with_suffix('.txt').read_text(encoding='utf-8')
     for line in report.get('combined_signals', []):
         assert line in email and line in plain and line in text, 'Combined signal line missing in rendered report'
+    if report.get('risk_update'):
+        with fitz.open(pdf_path) as pdf:
+            assert 5 <= len(pdf) <= 8
+            assert 'Combined portfolio risk' in pdf[2].get_text()
+            assert 'How sentiment changed portfolio risk' in pdf[3].get_text()
+            for page in (pdf[2],pdf[3]):
+                from morning_signals import close_label
+                assert close_label(report['nav_date']) in page.get_text()
+            assert len([p for p in pdf[3].get_drawings() if len(p['items'])>=700]) == 5
+            for line in report['risk_update']:
+                assert line in email and line in plain, 'Missing combined risk summary'
     trial = report.get('risk_trial')
     if trial:
         for line in (trial['heading'], *trial['lines']):
@@ -152,7 +163,9 @@ def verify_attribution_content(report, pdf_path, html_path):
                 assert value in page_one, 'Combined PDF comparison missing'
     trial_words = sum(len(line.split()) for line in [trial['heading'], *trial['lines']]) if trial else 0
     assert trial_words <= 185, 'Shadow risk section exceeds its digest budget'
-    assert len(email.split()) - trial_words - combined_words <= 300 and len(html.encode('utf-8')) < 25_000,'Morning email exceeds digest budget'
+    risk_words = sum(len(v.split()) for v in ['Combined risk and return', *report['risk_update']]) if report.get('risk_update') else 0
+    assert risk_words <= 46, 'Combined risk section exceeds its digest budget'
+    assert len(email.split()) - trial_words - combined_words - risk_words <= 300 and len(html.encode('utf-8')) < 25_000,'Morning email exceeds digest budget'
     from render_morning import excess, pct
     from morning_signals import close_label
     for value in (close_label(report['nav_date']), 'Attached PDF'):

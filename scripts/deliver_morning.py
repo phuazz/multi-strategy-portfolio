@@ -196,7 +196,7 @@ def verified_bundle(report, out, dataset, now):
     except Exception:
         if not report.get('market_context'):raise
         section = report.get('risk_trial')
-        combined_sections = {k:report[k] for k in ('combined_signals','combined_performance') if k in report}
+        combined_sections = {k:report[k] for k in ('combined_signals','combined_performance','risk_update') if k in report}
         report=build(dataset,now)
         report.update(combined_sections)
         if section:
@@ -216,7 +216,10 @@ def main():
     ap.add_argument('--market-context',help='Private local JSON for preview only')
     ap.add_argument('--check-ready',action='store_true',help='Check published inputs without private context, ledger writes or mail')
     ap.add_argument('--check-ledger',action='store_true',help='Skip rendering when both reports are already sent')
+    ap.add_argument('--check-render',action='store_true',help='Also render the two risk pages without delivery')
     args=ap.parse_args()
+    if args.check_render and not args.check_ready:
+        raise ValueError('Render verification requires read-only mode')
     if (args.check_ready or args.check_ledger) and (args.send or args.preview or args.check_context or (args.check_ready and args.check_ledger)):
         raise ValueError('Read-only checks cannot be combined with other modes')
     if args.send and args.preview: raise ValueError('Preview and send are mutually exclusive')
@@ -271,6 +274,10 @@ def main():
             report.update(fetch_combined(report['nav_date'],now,d['equity']['benchmarks'].get('SPY',{}),
                                          required_periods=None if args.preview else report['performance'],
                                          core_blob=git_blob(response.content) if isinstance(getattr(response,"content",None),bytes) else None))
+            release = report.pop('_risk_release',None)
+            if (args.send or args.check_render) and not reasons:
+                from hosted_risk import attach
+                attach(report,d,release,ledger or GitHubLedger(),out,dry=args.check_ready)
             if ledger and not reasons and not args.shared:
                 state = ledger.trial_state(expected)
                 blob = git_blob(response.content)
@@ -281,12 +288,19 @@ def main():
     except CombinedPending as exc:
         reasons.append(str(exc))
     except Exception as exc:
+        if args.check_ready and os.environ.get('VERIFY_ONLY') == 'true':
+            raise
         reasons=[f'Data verification failed ({type(exc).__name__})']
         if args.preview: raise
     action=choose_action(now,not reasons,report_record,delay_record)
     if args.check_ready:
         action='pending' if reasons else 'ready'
         context_status='not_attempted'
+        if not reasons and args.check_render:
+            verified_bundle(report,out,d,now)
+            print('Risk pages and email verified without delivery')
+        elif reasons and os.environ.get('VERIFY_ONLY') == 'true':
+            raise ValueError('Hosted report pending: '+str(reasons))
     if args.preview:
         write_bundle(report,out,preview=True)
         (out/'delay.html').write_text(delay_html(expected,reasons or ['Illustrative delayed-data notice']),encoding='utf-8')
@@ -306,8 +320,8 @@ def main():
         from pypdf import PdfReader
         pdf=out/'portfolio-review.pdf'
         reader=PdfReader(pdf)
-        if not 3 <= len(reader.pages) <= 6 or not all(page.extract_text().strip() for page in reader.pages):
-            raise ValueError('PDF must contain 3-6 nonempty A4 pages including full attribution')
+        if not 5 <= len(reader.pages) <= 8 or not all(page.extract_text().strip() for page in reader.pages):
+            raise ValueError('PDF must contain 5-8 nonempty A4 pages including full attribution')
         subject=report_subject(report)
         body=(out/'report.txt').read_text(encoding='utf-8')
         deliver_once(ledger,delivery_key+'-report',subject,body,html,pdf,send_smtp,now,trial=trial)

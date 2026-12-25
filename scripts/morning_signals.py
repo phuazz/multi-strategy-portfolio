@@ -152,6 +152,7 @@ def fetch_combined(day, now, spy, *, required_periods=None, core_blob=None):
         # Verify all eligible periods before limiting the email to its usual horizons.
         section["pdf_rows"] = [r for r in section["rows"] if r["period"] in ("3 months", "QTD")]
         section["rows"] = [r for r in section["rows"] if r["period"] not in ("3 months", "QTD")]
+        result["_risk_release"] = data
         history = report_history(data.get("inception"))
         if history:
             result["combined_performance"]["history"] = history
