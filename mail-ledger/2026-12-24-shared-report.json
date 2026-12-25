@@ -1,6 +1,7 @@
 {
-  "status": "sending",
+  "status": "sent",
   "attempted_at_utc": "2026-12-25T03:39:37.405623+00:00",
   "content_sha256": "b7707731f3aae81e499844012ea596374fbff710184a8bc75a1a4f5d68d9e7b1",
-  "run_id": "51718363576"
+  "run_id": "51718363576",
+  "accepted_at_utc": "2026-12-25T03:39:45.277419+00:00"
 }
