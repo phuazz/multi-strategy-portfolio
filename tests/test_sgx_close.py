@@ -9,6 +9,55 @@ import sgx_close
 import sync_source
 
 
+@pytest.mark.parametrize("session", sorted(sgx_close.HALF_DAYS))
+def test_half_day_needs_both_final_exchange_and_adjusted_trade(tmp_path, monkeypatch, session):
+    # Python months are 1-indexed. These local times include the year-end session.
+    cal = benchmarks._calendar("XSES")
+    day = pd.Timestamp(session)
+    sessions = cal.schedule(day - pd.Timedelta(days=8), day).index
+    assert sessions[-1] == day
+    prior = sessions[-2]
+    now = pd.Timestamp(session + "T12:16:00+08:00")
+    stamp = int((now - pd.Timedelta(seconds=54)).timestamp())
+    meta = dict(symbol="ES3.SI", fullExchangeName="SES", currency="SGD",
+                exchangeTimezoneName="Asia/Singapore", dataGranularity="1d",
+                regularMarketTime=stamp, regularMarketPrice=5.25, chartPreviousClose=5.)
+    one = dict(meta=meta, timestamp=[stamp],
+               indicators={"quote":[{"close":[5.25], "volume":[300]}],
+                           "adjclose":[{"adjclose":[5.25]}]})
+    history = dict(meta=meta, timestamp=[int(prior.tz_localize("UTC").timestamp())],
+                   indicators={"quote":[{"close":[5.]}], "adjclose":[{"adjclose":[5.]}]})
+    row = dict(nc="ES3", type="etfs", cur="SGD", lt=5.25,
+               trading_time=day.strftime("%Y%m%d_041600"))
+    def get(url, params):
+        if url == sgx_close.EXCHANGE:
+            return {"meta":{"code":"200"}, "data":{"prices":[row]}}
+        return {"chart":{"result":[one if params["range"] == "1d" else history]}}
+    monkeypatch.setattr(sgx_close, "_get", get)
+    def run(at=now):
+        return sgx_close.recover_tail(pd.Series([5.], index=[prior]), day, cal,
+                                      directory=tmp_path, now=at)
+    assert not run(now - pd.Timedelta(seconds=1))[1]
+    row["trading_time"] = day.strftime("%Y%m%d_041559")
+    assert not run()[1]
+    row["trading_time"] = day.strftime("%Y%m%d_041600")
+    meta["regularMarketTime"] = one["timestamp"][0] = stamp - 600
+    assert not run()[1]
+    meta["regularMarketTime"] = one["timestamp"][0] = stamp
+    row["lt"] = 5.24
+    assert not run()[1]
+    row["lt"] = 5.25
+    assert not list(tmp_path.iterdir())
+    assert run()[1][session]["close"] == 5.25
+
+
+@pytest.mark.parametrize("session", ["2026-11-30", "2026-12-23", "2027-01-04"])
+def test_ordinary_session_keeps_calendar_close(session):
+    day = pd.Timestamp(session)
+    schedule = benchmarks._calendar("XSES").schedule(day, day)
+    assert sgx_close.closing_times(day, schedule) == (schedule.loc[day, "market_close"],)*2
+
+
 @pytest.mark.parametrize("anchor,day,next_session", [
     ("2026-10-29","2026-10-30","2026-11-02"),
     ("2025-12-30","2025-12-31","2026-01-02"),

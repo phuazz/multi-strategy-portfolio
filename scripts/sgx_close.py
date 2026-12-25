@@ -21,6 +21,24 @@ CHART = "https://query1.finance.yahoo.com/v8/finance/chart/ES3.SI"
 EXCHANGE = "https://api.sgx.com/securities/v1.1"
 STORAGE = DOCS_DATA_DIR / "sgx-observations"
 
+# SGX-ST lists these half-days at https://www.sgx.com/securities/trading.
+# XSES can report a full session on those dates. Do not infer other holidays.
+HALF_DAYS = frozenset({
+    "2026-02-16", "2026-12-24", "2026-12-31",
+    "2027-02-05", "2027-12-24", "2027-12-31",
+})
+
+
+def closing_times(day, schedule):
+    """Earliest closing trade and final exchange confirmation, respectively."""
+    if day.date().isoformat() in HALF_DAYS:
+        # Python months are 1-indexed. SGX fixes the price at 12:06 SGT.
+        midnight = pd.Timestamp(day.date(), tz="Asia/Singapore")
+        fixed = midnight + pd.Timedelta(hours=12, minutes=6)
+        return fixed, fixed + pd.Timedelta(minutes=10)
+    close = schedule.loc[day, "market_close"]
+    return close, close
+
 
 def _get(url, params):
     response = requests.get(url, params=params, timeout=(4, 8),
@@ -73,11 +91,11 @@ def capture(day, previous, following, schedule, anchor, now):
             pd.Timestamp(sgx_time).tz_convert("Asia/Singapore").date() != quote_day):
         raise ValueError("SGX listing or quote session differs")
     if quote_day == day.date():
-        close_time = schedule.loc[day, "market_close"]
+        fixed, final = closing_times(day, schedule)
         price = meta["regularMarketPrice"]
         quote, = single["indicators"]["quote"]
         adj, = single["indicators"]["adjclose"]
-        if (min(stamp, sgx_time) < close_time or single.get("events")
+        if (stamp < fixed or sgx_time < final or single.get("events")
                 or float(np.float32(meta["chartPreviousClose"])) != anchor
                 or quote["close"] != [float(np.float32(price))]
                 or adj["adjclose"] != quote["close"] or not quote["volume"][0] > 0):
@@ -124,7 +142,7 @@ def recover_tail(series, target, calendar, *, directory=None, now=None):
             if path.exists():
                 e = json.loads(path.read_text(encoding="utf-8"))
             else:
-                if not nearby.loc[day, "market_close"] <= now <= nearby.loc[following, "market_close"] + pd.Timedelta(days=1):
+                if not closing_times(day, nearby)[1] <= now <= closing_times(following, nearby)[1] + pd.Timedelta(days=1):
                     continue
                 e = capture(day, previous, following, nearby, anchor, now)
                 directory.mkdir(parents=True, exist_ok=True)
