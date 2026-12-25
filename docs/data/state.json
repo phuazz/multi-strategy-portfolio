@@ -1,20 +1,20 @@
 {
   "contract_version": "1",
   "emitted_by": "multi-strategy-portfolio",
-  "emitted_at": "2026-12-25T03:31:39+00:00",
+  "emitted_at": "2026-12-25T03:37:05+00:00",
   "signals": {
     "monitor_health": {
       "as_of": "2026-12-24",
-      "state": "warn",
+      "state": "ok",
       "value": 11,
       "zone": "worst feed lag 4 of 8 bdays",
       "role": "view-only",
       "horizon": "daily",
       "evidence_grade": "deployed-engine",
       "licence": "public",
-      "action_hint": "watch",
+      "action_hint": "none",
       "source_file": "docs/data/portfolio-multi-strategy-portfolio.json",
-      "computed_at": "2026-12-25T03:30:54Z",
+      "computed_at": "2026-12-25T03:36:29Z",
       "cadence": "daily"
     }
   }
