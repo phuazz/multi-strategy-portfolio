@@ -131,6 +131,18 @@ def verify_attribution_content(report, pdf_path, html_path):
         assert len(section['rows']) <= 7 and combined_words <= 35+12*len(section['rows']), 'Combined section exceeds its table budget'
         if section['note']:
             assert section['note'] in summary and section['note'] in plain and section['note'] in page_one
+        history = section.get('history')
+        if history:
+            from render_morning import historical_line
+            assert historical_line(history) in email and historical_line(history) in plain
+            assert 'Combined backtest' in page_one
+            assert 'Combined backtest · annualised USD returns after costs' in text
+            for row in history['rows']:
+                for value in (close_label(row['start']), pct(row['model']), pct(row['core']), pct(row['SPY']), excess(row).text):
+                    assert value in text, 'Historical PDF row missing'
+            full = history['rows'][-1]
+            for value in (close_label(full['start']), close_label(full['end']), pct(full['model']), pct(full['SPY'])):
+                assert value in page_one, 'Backtest comparison missing from PDF'
         for row in section['rows']:
             start = close_label(row['start'])
             proxy = pct(row['SPY']) if row['SPY'] is not None else '–'
@@ -150,6 +162,15 @@ def verify_attribution_content(report, pdf_path, html_path):
         values=(label, pct(row['model']) if 'model' in row else '–',
                 pct(row['SPY']) if row.get('SPY') is not None else '–', excess(row).text)
         assert ' '.join(values) in email and ' · '.join(values) in plain,'Email performance row mismatch'
+    from render_morning import period_label
+    for row in report['performance'] + (section or {}).get('pdf_rows', []):
+        if row['period'] in ('3 months', 'QTD'):
+            assert period_label(row)+' '+close_label(row['start']) in page_one, 'Quarter date missing'
+            for key in ('model', 'SPY', 'AOR'):
+                if row.get(key) is not None:
+                    assert pct(row[key]) in page_one, 'Quarter return missing'
+            if row.get('SPY') is not None:
+                assert excess(row).text in page_one, 'Quarter excess missing'
     attribution=report['attribution']
     etfs=comparison_rows(attribution,'etf')
     for row in etfs:

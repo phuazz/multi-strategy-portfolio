@@ -14,7 +14,7 @@ def close_label(value):
     return f'{day.day} {day:%b %Y (%a)}'
 
 
-PERIODS = ('1 session', '1 week', '1 month', 'MTD', 'YTD', '1 year', 'Since inception')
+PERIODS = ('1 session', '1 week', '1 month', '3 months', 'MTD', 'QTD', 'YTD', '1 year', 'Since inception')
 
 
 def combined_performance(data, day, spy):
@@ -49,6 +49,8 @@ def combined_performance(data, day, spy):
         if row and inception and row['start'] == inception['start']:
             if not isclose(row['model'], inception['model'], abs_tol=1e-10, rel_tol=0):
                 raise ValueError('Identical dates have different forward returns')
+            if period in ('3 months', 'QTD'):
+                continue  # Preserve inception in the shorter email table.
             row['since_inception'] = True
             del rows['Since inception']
             break
@@ -144,4 +146,13 @@ def fetch_combined(day, now, spy, *, required_periods=None, core_blob=None):
             raise CombinedPending(f'Combined returns are awaiting matched valuation dates for {close_label(day)}.')
         if any(r['SPY'] is None for r in section['rows']):
             raise CombinedPending(f'Combined returns are awaiting matched S&P 500 proxy prices for {close_label(day)}.')
+    if result["combined_performance"]["rows"]:
+        from combined_history import report_history
+        section = result["combined_performance"]
+        # Verify all eligible periods before limiting the email to its usual horizons.
+        section["pdf_rows"] = [r for r in section["rows"] if r["period"] in ("3 months", "QTD")]
+        section["rows"] = [r for r in section["rows"] if r["period"] not in ("3 months", "QTD")]
+        history = report_history(data.get("inception"))
+        if history:
+            result["combined_performance"]["history"] = history
     return result

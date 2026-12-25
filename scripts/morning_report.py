@@ -99,7 +99,7 @@ def build(d, now, market_context=None):
         if b:
             benchmarks[key] = series(b['dates'], b['equity'])
     lines += [f'1. Performance through {end:%Y-%m-%d} (USD, identical period endpoints)']
-    performance = list(matched_returns(s, benchmarks))
+    performance = list(matched_returns(s, benchmarks, include_quarters=True))
     risk_rows, relative_rows = [], []
     for item in performance:
         val = item['model']

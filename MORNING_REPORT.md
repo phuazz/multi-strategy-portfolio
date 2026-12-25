@@ -23,6 +23,28 @@ keys both recipients' independent receipts, including on holidays. Only a sent
 report for each route allows the workflow to skip both. A delay receipt never
 blocks the full report. A pending send requires manual reconciliation.
 
+## Combined history
+
+The first PDF table includes trailing 3M and calendar QTD as cumulative
+returns. The opening mark is the last published close on or before the
+three-month anniversary or the preceding calendar quarter end. The
+combined column requires an actual forward opening mark. No simulation
+is used to fill a partial period. The email retains its shorter table.
+
+The separate simulation covers 5 November 2018 to 17 November 2026.
+It includes trading and financing costs and 35 carried core marks.
+The forward record opens on 25 November 2026. No return bridges the gap.
+The daily digest shows full-period CAGR. The PDF shows the four windows on
+page one or in the appendix when the private briefing uses that space.
+
+The dashboard and mail use the same frozen comparison in
+`docs/data/combined-history.json`. From a full checkout, reproduce it with
+`python scripts/combined_history.py` using the pinned study and adjusted SPY
+snapshot. Only observed benchmark endpoints are eligible. Annualisation
+uses 365.25 divided by elapsed calendar days. The start is the last study
+close on or before each anniversary. The summary is optional and never
+supplies a missing forward close, return or signal.
+
 ## Hosted valuation while the private engine is offline
 
 The private engine remains the source of new instructions. Its publication

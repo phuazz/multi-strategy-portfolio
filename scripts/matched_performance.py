@@ -29,7 +29,13 @@ def published_nav(eq):
     return s
 
 
-def matched_returns(s, benchmarks):
+def quarter_anchors(end):
+    # Pandas months are 1-indexed. Calendar QTD starts at the previous quarter close.
+    return {'3 months': end - pd.DateOffset(months=3),
+            'QTD': end.to_period('Q').start_time - pd.Timedelta(days=1)}
+
+
+def matched_returns(s, benchmarks, *, include_quarters=False):
     end = s.index[-1]
     # Pandas calendar months are 1-indexed. DateOffset clamps month-end and leap dates.
     anchors = {'1 session': s.index[-2],
@@ -38,6 +44,8 @@ def matched_returns(s, benchmarks):
                'MTD': end.to_period('M').start_time - pd.Timedelta(days=1),
                'YTD': end.to_period('Y').start_time - pd.Timedelta(days=1),
                '1 year': end - pd.DateOffset(years=1)}
+    if include_quarters:
+        anchors.update(quarter_anchors(end))
     for name, anchor in anchors.items():
         base = s.loc[s.index <= anchor]
         if base.empty:

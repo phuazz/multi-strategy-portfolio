@@ -14,6 +14,7 @@ import pandas as pd
 import requests
 
 from funding_marks import fetch_returns, require
+from matched_performance import quarter_anchors
 from morning_risk_trial import git_blob
 from nyse_sessions import _NYSE, last_completed_session
 from valuation_book import mark, closing_exposure, CORE_MARK_TOLERANCE
@@ -124,6 +125,7 @@ def performance(navs):
     end = pd.Timestamp(dates[-1])
     windows = {"1 session": pd.Timestamp(dates[-2]), "1 week": end-pd.Timedelta(days=7),
                "1 month": end-pd.DateOffset(months=1),
+               **quarter_anchors(end),
                "MTD": end.to_period("M").start_time-pd.Timedelta(days=1),
                "YTD": end.to_period("Y").start_time-pd.Timedelta(days=1),
                "1 year": end-pd.DateOffset(years=1), "Since inception": pd.Timestamp(dates[0])}

@@ -110,7 +110,7 @@ def delay_html(expected, reasons):
                  +'<p style="margin-bottom:0">The full report and PDF will follow once the checks pass. No stale performance figures are being presented as overnight returns.</p></div>')
 
 
-SHORT_PERIOD = {'1 session':'1D', '1 week':'1W', '1 month':'1M', '1 year':'1Y', 'Since inception':'Inception'}
+SHORT_PERIOD = {'1 session':'1D', '1 week':'1W', '1 month':'1M', '3 months':'3M', '1 year':'1Y', 'Since inception':'Inception'}
 
 
 def period_label(row):
@@ -171,6 +171,12 @@ def report_subject(r):
     return f'[Multi-Strategy Portfolio] {result} | {close_label(r["nav_date"])}'
 
 
+def historical_line(history):
+    full = history["rows"][-1]
+    return (f"Combined backtest · {close_label(full['start'])} to {close_label(full['end'])}. "
+            f"USD CAGR after costs {pct(full['model'])} vs {pct(full['SPY'])} for the S&P 500 TR proxy (SPY).")
+
+
 def email_digest(r, preview=False):
     """Render the same morning readout for HTML and plain-text MIME parts."""
     one = next(row for row in r['performance'] if row['period'] == '1 session')
@@ -209,6 +215,12 @@ def email_digest(r, preview=False):
         body += '</tr>'
         text.append(' · '.join((label, *values)))
     body += '</tbody></table>'
+
+    history = r.get('combined_performance', {}).get('history')
+    if history:
+        line = historical_line(history)
+        body += f'<p style="font-size:13px;color:{MUTED}">{escape(line)}</p>'
+        text.extend(['', line])
 
     if r.get('combined_signals'):
         heading = 'Combined model signals'
@@ -333,12 +345,12 @@ def report_pdf(r, path, preview=False):
     from reportlab.lib.units import mm
     from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak, Flowable
     class PDFBar(Flowable):
-        def __init__(self,value,width):
-            super().__init__(); self.value=value; self.width=width; self.height=20
+        def __init__(self,value,width,compact=False):
+            super().__init__(); self.value=value; self.width=width; self.height=17 if compact else 20
         def draw(self):
             c=self.canv; v=self.value
             c.setFont('Helvetica-Bold',9); c.setFillColor(colors.HexColor(v.colour))
-            c.drawString(0,10,v.text)
+            c.drawString(0,self.height-10,v.text)
             if v.value is None: return
             c.setFillColor(colors.HexColor(TRACK)); c.rect(0,1,self.width,3,stroke=0,fill=1)
             c.setFillColor(colors.HexColor(v.colour)); c.rect(0,1,self.width*v.fraction,3,stroke=0,fill=1)
@@ -386,10 +398,10 @@ def report_pdf(r, path, preview=False):
     flow=[]
     def p(text,style='p'):
         flow.append(Paragraph(text,styles[style]))
-    def t(headers,rows,widths,padding=5):
+    def t(headers,rows,widths,padding=5,compact=False):
         # Equal pixel lengths per unit within a table, even if text-column widths differ.
         bar_width=min([widths[i]-12 for row in rows for i,x in enumerate(row) if isinstance(x,BarValue)]+[width])
-        data=[[PDFETFMove(x,widths[i]-12) if isinstance(x,ETFMove) else PDFRiskMove(x,widths[i]-12) if isinstance(x,RiskMove) else PDFBar(x,bar_width) if isinstance(x,BarValue) else Paragraph(f'<font color="{x.colour}"><b>{x.text}</b></font>' if isinstance(x,ExcessValue) else escape(str(x)).replace('\n','<br/>'),styles['cell']) for i,x in enumerate(row)] for row in [headers]+rows]
+        data=[[PDFETFMove(x,widths[i]-12) if isinstance(x,ETFMove) else PDFRiskMove(x,widths[i]-12) if isinstance(x,RiskMove) else PDFBar(x,bar_width,compact) if isinstance(x,BarValue) else Paragraph(f'<font color="{x.colour}"><b>{x.text}</b></font>' if isinstance(x,ExcessValue) else escape(str(x)).replace('\n','<br/>'),styles['cell']) for i,x in enumerate(row)] for row in [headers]+rows]
         tb=Table(data,colWidths=widths,repeatRows=1,hAlign='LEFT')
         tb.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),colors.HexColor('#f5f5f0')),('LINEBELOW',(0,0),(-1,-1),.4,colors.HexColor(BORDER)),('VALIGN',(0,0),(-1,-1),'TOP'),('TOPPADDING',(0,0),(-1,-1),padding),('BOTTOMPADDING',(0,0),(-1,-1),padding)]))
         flow.append(tb)
@@ -404,7 +416,7 @@ def report_pdf(r, path, preview=False):
     p(f'Drawdown track: zero to historical maximum {pct(r["risk_rows"][0]["max_dd"])} through {r["nav_date"]}; not a loss limit.','small')
     p('Performance on matched valuation dates','h')
     section = r.get('combined_performance', {})
-    combined_rows = {(x['period'], x['start']):x for x in section.get('rows', [])}
+    combined_rows = {(x['period'], x['start']):x for x in section.get('rows', []) + section.get('pdf_rows', [])}
     core_rows = {(x['period'], x['start']):x for x in r['performance']}
     scale = max([return_scale(r)] + [abs(x[k]) for x in combined_rows.values()
                                      for k in ('model','SPY') if x.get(k) is not None])
@@ -418,11 +430,30 @@ def report_pdf(r, path, preview=False):
                            BarValue(benchmark,scale),excess(core or {}),excess(combined or {}),
                            BarValue(core.get('AOR'),scale) if core else '-'])
     t(['Period','Start','Core','Combined','S&P 500\nTR proxy','Core\nexcess','Combined\nexcess','Global\n60/40'],table_rows,
-      [width*x for x in (.11,.205,.09,.12,.115,.115,.135,.11)],padding=3)
+      [width*x for x in (.11,.205,.09,.12,.115,.115,.135,.11)],padding=1.5,compact=True)
     p(f'All periods end {close_label(r["nav_date"])}. USD returns. Excess is each model minus SPY in percentage points. Bars share a 0–{scale:.1%} scale. Global 60/40 uses AOR.','small')
-    p('Sources: published core NAV, combined forward NAV after costs and adjusted ETF closes. '+escape(section.get('note') or inception_note(section) or ''),'small')
+    source = 'Published core NAV, combined forward NAV after costs and adjusted ETF closes.'
+    if section.get('history'):
+        source += ' Combined starts '+close_label(section['history']['inception'])+'. Earlier windows show a dash.'
+    p(source+' '+escape(section.get('note') or inception_note(section) or ''),'small')
     if any(row.get('SPY') is None for row in combined_rows.values()):
         p('SPY unavailable on matched closes.','small')
+    history = section.get('history')
+    def historical_table(rows):
+        p('Combined backtest · annualised USD returns after costs', 'h')
+        cap = max(abs(row[k]) for row in rows for k in ('core','model','SPY'))
+        t(['Period','Start','Core','Combined','S&P 500 TR proxy','Excess (pp)'],
+          [[row['period'],close_label(row['start']),BarValue(row['core'],cap),
+            BarValue(row['model'],cap),BarValue(row['SPY'],cap),excess(row)] for row in rows],
+          [width*x for x in (.09,.215,.145,.17,.205,.175)],padding=2)
+        p(f"Simulation through {close_label(rows[-1]['end'])}. Forward record starts {close_label(history['inception'])}. "
+          f"Source: combined study with {history['carried']} carried core marks. Excess is combined CAGR minus SPY adjusted CAGR.",'small')
+
+    appendix = history and not r.get('portfolio_only') and r.get('market_context')
+    if appendix:
+        p(escape(historical_line(history)), 'small')
+    elif history:
+        historical_table(history['rows'])
     if not r.get('portfolio_only'):
         commentary=build_commentary(r)
         box_rows=[[Paragraph('Portfolio manager commentary',ParagraphStyle('commentary-h',parent=styles['h'],spaceBefore=0,spaceAfter=3))]]
@@ -528,6 +559,8 @@ def report_pdf(r, path, preview=False):
         p('Combined model signals','h')
         for line in r['combined_signals']:
             p(escape(line),'small')
+    if appendix:
+        historical_table(history['rows'])
     def footer(canvas,doc):
         canvas.setFont('Helvetica',8.5)
         canvas.setFillColor(colors.HexColor(MUTED))
