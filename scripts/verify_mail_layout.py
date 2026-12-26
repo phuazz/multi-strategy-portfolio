@@ -26,6 +26,10 @@ def verify_html(path):
                 context=browser.new_context(viewport={'width':width,'height':height},is_mobile=True,device_scale_factor=1)
                 page=context.new_page()
                 page.goto(f'http://127.0.0.1:{server.server_port}/{path.name}',wait_until='networkidle')
+                for image in page.locator('img').all():
+                    assert image.evaluate("""el => el.complete && el.naturalWidth >= 1000 &&
+                        el.getBoundingClientRect().width >= 340 &&
+                        Math.abs(el.clientHeight/el.clientWidth-el.naturalHeight/el.naturalWidth)<0.01"""), 'Inline chart missing or distorted'
                 gauges=page.evaluate('''()=>[...document.querySelectorAll('[data-risk-gauge]')].map(e=>({units:Number(e.dataset.units),width:e.getBoundingClientRect().width,fill:[...e.querySelectorAll('[data-risk-segment]')].reduce((a,b)=>a+b.getBoundingClientRect().width,0)}))''')
                 for gauge in gauges:
                     assert abs(gauge['fill']/gauge['width']-min(2.5,abs(gauge['units']))/5)<.015,gauge
@@ -96,11 +100,21 @@ def verify_attribution_content(report, pdf_path, html_path):
     plain=Path(html_path).with_suffix('.txt').read_text(encoding='utf-8')
     for line in report.get('combined_signals', []):
         assert line in email and line in plain and line in text, 'Combined signal line missing in rendered report'
+    from morning_mime import inline_parts, verify_message
+    wire,image = inline_parts(html,'check@portfolio.invalid')
     if report.get('risk_update'):
+        chart=report['beta_image']
+        verify_message(plain,html,Path(pdf_path).read_bytes())
+        print('Verified inline six-month beta chart and single PDF attachment')
+        assert image and chart['src'] in html and chart['alt'] in plain and chart['caption'] in plain
+        assert chart['caption'] in email and escape(chart['alt'],quote=True) in html
         with fitz.open(pdf_path) as pdf:
             assert 5 <= len(pdf) <= 8
             assert 'Combined portfolio risk' in pdf[2].get_text()
             assert 'How sentiment changed portfolio risk' in pdf[3].get_text()
+            assert 'Rolling 63-session beta' in pdf[2].get_text() and 'Closing equity exposure' in pdf[2].get_text()
+            assert f"{chart['count']} returns" in pdf[2].get_text()
+            assert sum(len(p['items'])==chart['count'] for p in pdf[2].get_drawings()) == 4, 'Incomplete six-month chart'
             for page in (pdf[2],pdf[3]):
                 from morning_signals import close_label
                 assert close_label(report['nav_date']) in page.get_text()
@@ -164,8 +178,10 @@ def verify_attribution_content(report, pdf_path, html_path):
     trial_words = sum(len(line.split()) for line in [trial['heading'], *trial['lines']]) if trial else 0
     assert trial_words <= 185, 'Shadow risk section exceeds its digest budget'
     risk_words = sum(len(v.split()) for v in ['Combined risk and return', *report['risk_update']]) if report.get('risk_update') else 0
+    if report.get('beta_image'):
+        risk_words+=len(report['beta_image']['caption'].split())
     assert risk_words <= 46, 'Combined risk section exceeds its digest budget'
-    assert len(email.split()) - trial_words - combined_words - risk_words <= 300 and len(html.encode('utf-8')) < 25_000,'Morning email exceeds digest budget'
+    assert len(email.split()) - trial_words - combined_words - risk_words <= 300 and len(wire.encode('utf-8')) < 25_000,'Morning email exceeds digest budget'
     from render_morning import excess, pct
     from morning_signals import close_label
     for value in (close_label(report['nav_date']), 'Attached PDF'):

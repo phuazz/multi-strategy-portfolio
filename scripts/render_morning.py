@@ -244,6 +244,12 @@ def email_digest(r, preview=False):
         for line in r['risk_update']:
             body += '<p style="margin:4px 0;max-width:68ch">'+escape(line)+'</p>'
             text.append(line)
+    if r.get('beta_image'):
+        chart=r['beta_image']
+        body += ('<img width="500" style="display:block;width:100%;max-width:500px;height:auto;margin:14px 0 6px" '
+                 f'src="{chart["src"]}" alt="{escape(chart["alt"],quote=True)}">'
+                 '<p style="margin:4px 0;color:#4d6071;font-size:14px">'+escape(chart['caption'])+'</p>')
+        text.extend([chart['alt'],chart['caption']])
     if r.get('combined_signals'):
         heading = 'Combined model signals'
         body += '<h2>'+heading+'</h2>'

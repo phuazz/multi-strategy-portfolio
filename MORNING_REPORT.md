@@ -244,7 +244,19 @@ leaders and all strategies to fit page 2.
 
 The email shows combined and standalone core beta, plus the 20-session
 Crowd Sentiment contribution to return and variance. Page 3 uses 20 forward
-returns. Page 4 uses 63 consecutive matched returns and shades the forward
+returns for the headline figures. The inline email chart and the chart
+on PDF page 3 plot 63-session rolling beta for the last six calendar months.
+Page 3 also shows closing equity exposure on the same dates. The separate
+six-month estimate uses all daily returns since the last NYSE close on or
+before the six-month anniversary. Both charts distinguish simulated and
+forward history. The email includes the latest readings in its text fallback.
+
+The browser preview embeds the chart directly. Delivery places the PNG
+inside the message and references it by content ID. The read-only check
+verifies the image and the single PDF attachment after serialisation.
+Delay notices contain neither.
+
+Page 4 uses 63 consecutive matched returns and shades the forward
 record from its opening close. The simulated return into that close is counted
 once. The closing exposure then switches to the forward book. The overlap
 comparison is a fixed audit through 24 December 2026. Subsequent risk

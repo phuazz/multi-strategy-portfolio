@@ -211,3 +211,35 @@ def study_trends(dataset, study, local_spy=None, archived_beta=None):
     return dict(overlay_off=overlay_off, component_beta=component_beta, beta=beta, shares=shares.loc[start:], exposure=average,
                 closing=exp.loc[start:], local_spy=local_spy is not None,
                 end=axis[-1], start=start, carried=study["core_carry"], study_start=axis[0])
+
+
+def six_month_panel(study, linked, benchmark):
+    """Plot six calendar months of rolling beta. Compute the full-window beta separately.
+
+    Python months are 1-indexed. Anchor to the last US close on or before
+    the calendar anniversary, including month-end and holiday adjustments.
+    """
+    end = study["end"]
+    anchor = end - pd.DateOffset(months=6)
+    calendar = _NYSE.schedule(start_date=anchor-pd.Timedelta(days=14), end_date=end).index
+    axis = calendar[calendar.searchsorted(anchor, side="right")-1:]
+    require(len(axis)>63 and axis[0]<=anchor and axis[-1]==end, "Invalid six-month dates")
+    native = pd.to_datetime(benchmark["valuation"]["nativePriceDates"])
+    require(axis.isin(native).all(), "Missing six-month benchmark observation")
+    curve = linked["curve"]
+    returns = pd.DataFrame({k:series(curve["dates"], curve[k]) for k in ("combined","core")})
+    returns["spy"] = series(benchmark["dates"], benchmark["equity"])
+    returns = returns.reindex(axis).pct_change(fill_method=None).iloc[1:]
+    beta = study["beta"].reindex(axis)
+    closing = study["closing"].reindex(axis)
+    require(all(np.isfinite(frame.values).all() for frame in (returns,beta,closing)),
+            "Incomplete six-month window")
+    require(returns.spy.var()>1e-16, "Undefined six-month beta")
+    full = returns.cov().spy / returns.spy.var()
+    last = returns.tail(63)
+    require(np.allclose(last.cov().spy[["combined","core"]]/last.spy.var(),
+                        beta[["combined","core"]].iloc[-1],rtol=0,atol=1e-7),
+            "Latest rolling beta does not match the chart")
+    equity = pd.DataFrame(dict(core=closing.core,combined=closing[list(STRATEGIES)].sum(axis=1)))
+    return dict(beta=beta, equity=equity, full=full, handover=study["handover"],
+                start=axis[0],end=end,count=len(returns))

@@ -65,7 +65,7 @@ jobs:
         run: python scripts/deliver_morning.py --check-ledger
       - name: Test the valuation guards before any publication
         if: steps.clock.outputs.mode == 'check' || steps.receipts.outputs.complete == 'false'
-        run: python -m pytest tests/test_hosted_valuation.py tests/test_rolling_risk.py tests/test_extend_risk.py tests/test_hosted_risk.py tests/test_combined_attribution.py -q
+        run: python -m pytest tests/test_hosted_valuation.py tests/test_rolling_risk.py tests/test_extend_risk.py tests/test_hosted_risk.py tests/test_combined_attribution.py tests/test_six_month_risk.py -q
       - name: Value verified positions independently of the signal refresh
         if: steps.clock.outputs.mode == 'check' || steps.receipts.outputs.complete == 'false'
         continue-on-error: ${{ inputs.verify_only != true }}

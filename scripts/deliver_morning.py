@@ -14,7 +14,7 @@ import os
 import smtplib
 import ssl
 from datetime import datetime, timezone
-from email.message import EmailMessage
+from morning_mime import compose
 from pathlib import Path
 from morning_clock import delivery_window, phase
 
@@ -169,15 +169,10 @@ def send_smtp(subject,body,html,pdf,message_id):
     recipient=os.environ['MORNING_REPORT_TO'].strip()
     if any(any(c in value for c in ',;\r\n') or value.count('@') != 1 for value in (sender,recipient)):
         raise ValueError('Sender and recipient must each identify one mailbox')
-    msg=EmailMessage()
+    msg=compose(body,html,Path(pdf).read_bytes() if pdf else None,message_id)
     msg['From']=f'Multi-Strategy Portfolio <{sender}>'
     msg['To']=recipient
     msg['Subject']=subject
-    msg['Message-ID']=message_id
-    msg.set_content(body)
-    msg.add_alternative(html,subtype='html')
-    if pdf:
-        msg.add_attachment(Path(pdf).read_bytes(),maintype='application',subtype='pdf',filename='Portfolio-review.pdf')
     with smtplib.SMTP_SSL('smtp.gmail.com',465,context=ssl.create_default_context(),timeout=45) as smtp:
         smtp.login(sender,os.environ['GMAIL_APP_PASSWORD'])
         rejected=smtp.send_message(msg)
@@ -196,7 +191,7 @@ def verified_bundle(report, out, dataset, now):
     except Exception:
         if not report.get('market_context'):raise
         section = report.get('risk_trial')
-        combined_sections = {k:report[k] for k in ('combined_signals','combined_performance','risk_update','inception_core','backtest_attribution') if k in report}
+        combined_sections = {k:report[k] for k in ('combined_signals','combined_performance','risk_update','beta_image','inception_core','backtest_attribution') if k in report}
         report=build(dataset,now)
         report.update(combined_sections)
         if section:

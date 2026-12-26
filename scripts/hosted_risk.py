@@ -13,7 +13,7 @@ import pandas as pd
 from extend_risk import link
 from matched_performance import published_nav
 from nyse_sessions import _NYSE
-from rolling_risk import STRATEGIES, build, require, study_trends
+from rolling_risk import STRATEGIES, build, require, study_trends, six_month_panel
 
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = "risk-public-closes-v1"
@@ -112,6 +112,7 @@ def calculate(data, release, seed, cache, ledger=None):
     s.update(handover=pd.Timestamp(seed["opening"]), entry=pd.Timestamp(seed["entry"]),
              frozen_end=pd.Timestamp(original["end"]), overlap_end=pd.Timestamp(seed["end"]),
              sim_return=seed["overlap"],forward_return=book[seed["end"]]["nav"]/100-1)
+    s["six_month"] = six_month_panel(s,linked,data["equity"]["benchmarks"]["SPY"])
     dates = sorted(book)
     start = book[dates[-21]]["nav"]
     pnl = sum(book[t]["attribution"]["daily_pp"]["sentiment"]*book[prev]["nav"]/start
@@ -123,7 +124,7 @@ def calculate(data, release, seed, cache, ledger=None):
 
 
 def attach(report, data, release, ledger, out, *, dry=False):
-    from risk_page import draw
+    from risk_page import draw, email_beta_image
     seed = decode(os.environ["MORNING_RISK_HISTORY"])
     existing,sha = ledger.read(CACHE)
     cache = existing["rows"] if existing else {}
@@ -137,7 +138,7 @@ def attach(report, data, release, ledger, out, *, dry=False):
         f"20-session beta vs SPY was {z['metrics']['combined']['beta']:.2f} combined and {z['metrics']['core']['beta']:.2f} core.",
         f"Crowd Sentiment contributed {z['sentiment_pp']:+.2f} pp to the {z['combined_return']:+.2%} portfolio return "
         f"and accounted for {z['shares'].sentiment:.1%} of variance.",
-        f"63-session beta was {s['beta'].combined.iloc[-1]:.2f} combined and {s['beta'].core.iloc[-1]:.2f} core."
-        + (" Includes simulated returns." if z["count"] < 63 else "")]
+    ]
+    report["beta_image"] = email_beta_image(s["six_month"])
     if updated != cache and not dry:
         ledger.write(CACHE, {"status":"verified","rows":updated},sha)
