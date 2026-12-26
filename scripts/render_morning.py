@@ -114,7 +114,18 @@ SHORT_PERIOD = {'1 session':'1D', '1 week':'1W', '1 month':'1M', '3 months':'3M'
 
 
 def period_label(row):
-    return SHORT_PERIOD.get(row['period'], row['period'])
+    return SHORT_PERIOD.get(row['period'], row['period']) + ('*' if row.get('linked') else '')
+
+
+def impact(value):
+    return '0.00' if abs(value)<.00005 else f'{value*100:+.2f}'
+
+
+def basis_note(section):
+    date = close_label(section["opening"])
+    if section.get("has_simulation"):
+        return f"* Includes simulation through {date}, then forward paper returns after costs."
+    return f"Forward paper returns after costs from {date}."
 
 
 def inception_note(section):
@@ -147,6 +158,10 @@ def combined_email(section):
             body += '</tr>'
             text.append(' · '.join([label,start,*values]))
         body += '</tbody></table>'
+    if section.get("has_simulation"):
+        basis=basis_note(section)
+        body+='<p class="small">'+escape(basis)+'</p>'
+        text.append(basis)
     note = section['note'] or inception_note(section)
     if rows and any(row['SPY'] is None for row in rows):
         note = (note+' SPY unavailable on matched closes.').strip()
@@ -356,11 +371,12 @@ def report_pdf(r, path, preview=False):
             super().__init__(); self.value=value; self.width=width; self.height=17 if compact else 20
         def draw(self):
             c=self.canv; v=self.value
-            c.setFont('Helvetica-Bold',9); c.setFillColor(colors.HexColor(v.colour))
+            c.setFont('Helvetica-Bold',9)
+            c.setFillColor(colors.HexColor(INK if v.kind=='component' else v.colour))
             c.drawString(0,self.height-10,v.text)
             if v.value is None: return
             c.setFillColor(colors.HexColor(TRACK)); c.rect(0,1,self.width,3,stroke=0,fill=1)
-            c.setFillColor(colors.HexColor(v.colour)); c.rect(0,1,self.width*v.fraction,3,stroke=0,fill=1)
+            c.setFillColor(colors.HexColor(CYAN if v.kind=='component' else v.colour)); c.rect(0,1,self.width*v.fraction,3,stroke=0,fill=1)
     class PDFRiskMove(Flowable):
         def __init__(self,value,width):
             super().__init__();self.value=value;self.width=width;self.height=43
@@ -405,12 +421,20 @@ def report_pdf(r, path, preview=False):
     flow=[]
     def p(text,style='p'):
         flow.append(Paragraph(text,styles[style]))
-    def t(headers,rows,widths,padding=5,compact=False):
+    def t(headers,rows,widths,padding=5,compact=False,tight=False):
+        style = ParagraphStyle('tight',parent=styles['cell'],fontSize=8.5,leading=11) if tight else styles['cell']
         # Equal pixel lengths per unit within a table, even if text-column widths differ.
         bar_width=min([widths[i]-12 for row in rows for i,x in enumerate(row) if isinstance(x,BarValue)]+[width])
-        data=[[PDFETFMove(x,widths[i]-12) if isinstance(x,ETFMove) else PDFRiskMove(x,widths[i]-12) if isinstance(x,RiskMove) else PDFBar(x,bar_width,compact) if isinstance(x,BarValue) else Paragraph(f'<font color="{x.colour}"><b>{x.text}</b></font>' if isinstance(x,ExcessValue) else escape(str(x)).replace('\n','<br/>'),styles['cell']) for i,x in enumerate(row)] for row in [headers]+rows]
+        data=[[PDFETFMove(x,widths[i]-12) if isinstance(x,ETFMove) else PDFRiskMove(x,widths[i]-12) if isinstance(x,RiskMove) else PDFBar(x,bar_width,compact) if isinstance(x,BarValue) else Paragraph(f'<font color="{x.colour}"><b>{x.text}</b></font>' if isinstance(x,ExcessValue) else escape(str(x)).replace('\n','<br/>'),style) for i,x in enumerate(row)] for row in [headers]+rows]
         tb=Table(data,colWidths=widths,repeatRows=1,hAlign='LEFT')
         tb.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),colors.HexColor('#f5f5f0')),('LINEBELOW',(0,0),(-1,-1),.4,colors.HexColor(BORDER)),('VALIGN',(0,0),(-1,-1),'TOP'),('TOPPADDING',(0,0),(-1,-1),padding),('BOTTOMPADDING',(0,0),(-1,-1),padding)]))
+        if tight:
+            tb.setStyle(TableStyle([('LEFTPADDING',(0,0),(-1,-1),2),('RIGHTPADDING',(0,0),(-1,-1),2),
+                                    ('BACKGROUND',(3,0),(3,-1),colors.HexColor('#eaf5f2')),
+                                    ('BACKGROUND',(8,0),(8,-1),colors.HexColor('#eaf5f2'))]))
+        if headers[0]=='Strategy' and 'Beta contribution' in headers:
+            tb.setStyle(TableStyle([('BACKGROUND',(0,2),(-1,2),colors.HexColor('#eaf5f2')),
+                                    ('LINEABOVE',(0,-1),(-1,-1),.7,colors.HexColor(MUTED))]))
         flow.append(tb)
     width=A4[0]-36*mm
     p('MULTI-STRATEGY PORTFOLIO / PAPER MODEL','small')
@@ -428,21 +452,36 @@ def report_pdf(r, path, preview=False):
     scale = max([return_scale(r)] + [abs(x[k]) for x in combined_rows.values()
                                      for k in ('model','SPY') if x.get(k) is not None])
     table_rows = []
+    detailed = bool(section.get("opening"))
+    if r.get("inception_core"):
+        item = r["inception_core"]
+        core_rows[item["period"],item["start"]] = item
+        scale = max(scale,abs(item["model"]),abs(item.get("AOR",0)))
     for key in sorted(core_rows.keys() | combined_rows.keys(), key=lambda k:(PERIODS.index(k[0]), k[1])):
         core, combined = core_rows.get(key), combined_rows.get(key)
         benchmark = (combined or core).get('SPY')
-        table_rows.append([period_label(combined or core),close_label(key[1]),
-                           BarValue(core['model'],scale) if core else '-',
-                           BarValue(combined['model'],scale) if combined else '-',
-                           BarValue(benchmark,scale),excess(core or {}),excess(combined or {}),
-                           BarValue(core.get('AOR'),scale) if core else '-'])
-    t(['Period','Start','Core','Combined','S&P 500\nTR proxy','Core\nexcess','Combined\nexcess','Global\n60/40'],table_rows,
-      [width*x for x in (.11,.205,.09,.12,.115,.115,.135,.11)],padding=1.5,compact=True)
-    p(f'All periods end {close_label(r["nav_date"])}. USD returns. Excess is each model minus SPY in percentage points. Bars share a 0–{scale:.1%} scale. Global 60/40 uses AOR.','small')
-    source = 'Published core NAV, combined forward NAV after costs and adjusted ETF closes.'
-    if section.get('history'):
-        source += ' Combined starts '+close_label(section['history']['inception'])+'. Earlier windows show a dash.'
-    p(source+' '+escape(section.get('note') or inception_note(section) or ''),'small')
+        row = [period_label(combined or core),close_label(key[1]),
+               BarValue(core['model'],scale) if core else '-',
+               BarValue(combined['model'],scale) if combined else '-',
+               BarValue(benchmark,scale),excess(core or {}),excess(combined or {}),
+               BarValue(core.get('AOR'),scale) if core else '-']
+        if detailed:
+            row[4:4]=[impact(combined[k]) for k in ("sentiment","thrust")]
+        table_rows.append(row)
+    headers=['Period','Start','Core','Combined','S&P 500\nTR proxy','Core\nexcess','Combined\nexcess','Global\n60/40']
+    if detailed:
+        headers[4:4]=['Sentiment\n(pp)','Breadth\n(pp)']
+        t(headers,table_rows,[44,85,44,50,47,41,46,45,49,42],padding=1.5,compact=True,tight=True)
+        p(f'USD through {close_label(r["nav_date"])}. Excess is return minus SPY in percentage points. Bars share a 0–{scale:.1%} scale. Global 60/40 uses AOR.','small')
+        p(escape(basis_note(section))+' Sentiment and US breadth show contributions within Combined. The standalone core can differ from its contribution.'+
+          ' '+escape(section.get('note') or inception_note(section) or ''),'small')
+    else:
+        t(headers,table_rows,[width*x for x in (.11,.205,.09,.12,.115,.115,.135,.11)],padding=1.5,compact=True)
+        p(f'All periods end {close_label(r["nav_date"])}. USD returns. Excess is each model minus SPY in percentage points. Bars share a 0–{scale:.1%} scale. Global 60/40 uses AOR.','small')
+        source = 'Published core NAV, combined forward NAV after costs and adjusted ETF closes.'
+        if section.get('history'):
+            source += ' Combined starts '+close_label(section['history']['inception'])+'. Earlier windows show a dash.'
+        p(source+' '+escape(section.get('note') or inception_note(section) or ''),'small')
     if any(row.get('SPY') is None for row in combined_rows.values()):
         p('SPY unavailable on matched closes.','small')
     history = section.get('history')
@@ -568,6 +607,34 @@ def report_pdf(r, path, preview=False):
             p(escape(line),'small')
     if appendix:
         historical_table(history['rows'])
+    if r.get("backtest_attribution"):
+        study=r["backtest_attribution"]
+        stats=study["cagr"]
+        p("What did the overlays add in the full backtest?", "h")
+        p(f"After costs   /   {close_label(study['start'])} to {close_label(study['end'])}   /   {study['count']:,} daily returns in USD", "small")
+        p(f"Adding <b>Crowd Sentiment</b> raised CAGR from <b>{stats['core']:.2%}</b> to <b>{stats['sentiment']:.2%}</b> "
+          f"({100*(stats['sentiment']-stats['core']):+.2f} pp). Adding US breadth brought CAGR to <b>{stats['combined']:.2%}</b>.")
+        labels = [('core','ETF core'),('sentiment','Crowd Sentiment'),('thrust','Mid-term US breadth'),('combined','Combined')]
+        breakdown=[]
+        for k,name in labels:
+            item=study['rows'][k]
+            bars=[BarValue(item[key],study['rows']['combined'][key],kind='component',label=format(value,fmt))
+                  for key,value,fmt in (('contribution',item['contribution']*100,'+.2f'),
+                                        ('beta',item['beta'],'.3f'),('share',item['share'],'.1%'))]
+            breakdown.append([name,*bars])
+        t(['Strategy','Cumulative return (pp)','Beta contribution','Share of variance'],breakdown,
+          [width*x for x in (.30,.27,.21,.22)],padding=3)
+        flow.append(Spacer(1,6))
+        p(f"Sentiment was active for {study['active']:,} sessions. It contributed "
+          f"<b>{study['rows']['sentiment']['contribution']/study['rows']['combined']['contribution']:.1%} of the cumulative gain</b> "
+          f"and accounted for <b>{study['rows']['sentiment']['share']:.1%} of variance</b>.")
+        p(f"At matched average equity exposure of {study['mean_equity']:.2%}, "
+          f"the sentiment strategy with a constant top-up earned {stats['sentiment_matched']:.2%} annualised versus "
+          f"{stats['matched']:.2%} with a constant overlay ({100*(stats['sentiment_matched']-stats['matched']):+.2f} pp). "
+          "Both controls use the full sample to match exposure.",'small')
+        p(f"Source   /   Frozen combined simulation with {study['carried']} carried core marks. Each row measures its contribution within the combined book. "
+          "Return contributions use opening NAV. Bars show the fraction of each combined total. Beta uses daily covariance with adjusted SPY divided by SPY variance. "
+          "Risk shares use covariance with the combined return divided by combined variance. CAGR differences compare separate model runs.",'small')
     def footer(canvas,doc):
         canvas.setFont('Helvetica',8.5)
         canvas.setFillColor(colors.HexColor(MUTED))

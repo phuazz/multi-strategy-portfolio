@@ -25,6 +25,22 @@ blocks the full report. A pending send requires manual reconciliation.
 
 ## Combined history
 
+The scheduled email and PDF mark combined periods starting before the
+25 November 2026 opening with an asterisk. For these periods the after-cost
+simulation runs through that close, followed by booked paper returns. The
+existing forward eligibility and delivery checks run first. Earlier rows
+never substitute for a missing forward record. Comparison returns use the
+same start and end closes. Combined excess uses unrounded SPY returns.
+
+The first PDF table includes each overlay contribution in percentage
+points. Each is the change in its cumulative NAV points divided by the
+opening combined NAV. The standalone core return can differ from its
+contribution. The appendix reports full-study cumulative attribution,
+beta contributions, variance shares and separate CAGR comparisons.
+The frozen summary in scripts/backtest-contributions.json is derived by
+combined_attribution.summarise from the filed study and matched adjusted
+benchmark closes. A changed study requires a new verified summary.
+
 The first PDF table includes trailing 3M and calendar QTD as cumulative
 returns. The opening mark is the last published close on or before the
 three-month anniversary or the preceding calendar quarter end. The

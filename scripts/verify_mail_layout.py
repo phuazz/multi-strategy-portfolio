@@ -176,9 +176,26 @@ def verify_attribution_content(report, pdf_path, html_path):
                 pct(row['SPY']) if row.get('SPY') is not None else '–', excess(row).text)
         assert ' '.join(values) in email and ' · '.join(values) in plain,'Email performance row mismatch'
     from render_morning import period_label
+    combined_by_period={row["period"]:row for key in ("rows","pdf_rows")
+                        for row in (section or {}).get(key,[])}
+    if report.get("backtest_attribution"):
+        from render_morning import impact, basis_note
+        if section['has_simulation']:
+            assert all(basis_note(section) in body for body in (email,plain,page_one)), 'Simulation label missing'
+        for row in combined_by_period.values():
+            start=close_label(row['start'])
+            cells=(pct(row['model']), impact(row['sentiment']), impact(row['thrust']))
+            assert ' '.join(cells) in page_one, 'Combined or overlay return missing'
+            assert period_label(row)+' '+start in page_one, 'Missing dated performance row'
+            assert excess(row).text in page_one, 'Combined excess missing'
+            assert bool(row.get("linked")) == (row["start"] < section["opening"]), 'Wrong record type'
+        assert 'What did the overlays add in the full backtest?' in text
+        for item in report['backtest_attribution']['rows'].values():
+            values=f"{item['contribution']*100:+.2f} {item['beta']:.3f} {item['share']:.1%}"
+            assert values in text, 'Historical contribution or risk statistic missing'
     for row in report['performance'] + (section or {}).get('pdf_rows', []):
         if row['period'] in ('3 months', 'QTD'):
-            assert period_label(row)+' '+close_label(row['start']) in page_one, 'Quarter date missing'
+            assert period_label(combined_by_period.get(row['period'], row))+' '+close_label(row['start']) in page_one, 'Quarter date missing'
             for key in ('model', 'SPY', 'AOR'):
                 if row.get(key) is not None:
                     assert pct(row[key]) in page_one, 'Quarter return missing'

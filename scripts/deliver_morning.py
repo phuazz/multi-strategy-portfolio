@@ -196,7 +196,7 @@ def verified_bundle(report, out, dataset, now):
     except Exception:
         if not report.get('market_context'):raise
         section = report.get('risk_trial')
-        combined_sections = {k:report[k] for k in ('combined_signals','combined_performance','risk_update') if k in report}
+        combined_sections = {k:report[k] for k in ('combined_signals','combined_performance','risk_update','inception_core','backtest_attribution') if k in report}
         report=build(dataset,now)
         report.update(combined_sections)
         if section:

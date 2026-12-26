@@ -108,6 +108,7 @@ def calculate(data, release, seed, cache, ledger=None):
     archived = pd.DataFrame.from_dict(seed["beta"],orient="index",columns=["combined","core"])
     archived.index = pd.to_datetime(archived.index)
     s = study_trends(data, linked, archived_beta=archived)
+    s["linked"] = linked
     s.update(handover=pd.Timestamp(seed["opening"]), entry=pd.Timestamp(seed["entry"]),
              frozen_end=pd.Timestamp(original["end"]), overlap_end=pd.Timestamp(seed["end"]),
              sim_return=seed["overlap"],forward_return=book[seed["end"]]["nav"]/100-1)
@@ -128,6 +129,9 @@ def attach(report, data, release, ledger, out, *, dry=False):
     cache = existing["rows"] if existing else {}
     z,s,updated = calculate(data,release,seed,cache,ledger)
     require(report["nav_date"] == release["as_of"], "Different risk and report dates")
+    from combined_attribution import complete, frozen
+    complete(report,data,s["linked"],seed["opening"])
+    report["backtest_attribution"] = frozen(json.loads((ROOT/"docs/data/combined-backtest.json").read_bytes()))
     draw(z,out/"combined-risk.pdf",s)
     report["risk_update"] = [
         f"20-session beta vs SPY was {z['metrics']['combined']['beta']:.2f} combined and {z['metrics']['core']['beta']:.2f} core.",
