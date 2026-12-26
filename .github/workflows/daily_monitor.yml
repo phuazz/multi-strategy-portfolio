@@ -137,25 +137,13 @@ jobs:
             exit 0
           fi
           git commit -m "Daily monitor refresh $(date -u +%Y-%m-%d)"
-          for attempt in 1 2 3; do
-            if git push origin HEAD:main; then
-              exit 0
-            fi
-            git pull --rebase origin main || exit 1
-          done
-          echo "::error::Monitor output could not be pushed after 3 attempts."
-          exit 1
+          python scripts/publish_monitor.py push
 
       - name: Ensure the refreshed monitor reaches Pages
         if: steps.source.outputs.rebuild == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          read -r status commit < <(gh api "repos/$GITHUB_REPOSITORY/pages/builds/latest" --jq '[.status,.commit] | @tsv')
-          if [[ "$status" == "built" && "$commit" == "$(git rev-parse HEAD)" ]]; then exit 0; fi
-          if [[ "$status" != "queued" && "$status" != "building" ]]; then
-            gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds" --silent
-          fi
+        run: python scripts/publish_monitor.py pages
 
       - name: Report upstream recovery status
         run: python scripts/catchup_refresh.py schedule --attempt "$CATCHUP_ATTEMPT"
@@ -184,7 +172,8 @@ jobs:
             The scheduled monitor build failed. The deployed dashboard
             stays at its last committed state until a run succeeds.
 
-            For a transient failure (network, yfinance, raw fetch),
+            Temporary GitHub errors are retried automatically within the run.
+            If a network or vendor outage has cleared,
             'Re-run failed jobs' is fine. If the cause is upstream engine
             data, fix the engine first, then start a NEW run here via the
             'Run workflow' button.

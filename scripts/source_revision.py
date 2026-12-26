@@ -12,13 +12,14 @@ import re
 import urllib.request
 from datetime import datetime, timezone
 
+from github_retry import read_bytes
+
 
 def api_json(url: str):
     headers = {"Accept": "application/vnd.github+json", "User-Agent": "portfolio-monitor"}
     if token := os.environ.get("GITHUB_TOKEN"):
         headers["Authorization"] = f"Bearer {token}"
-    with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30) as resp:
-        return json.load(resp)
+    return json.loads(read_bytes(urllib.request.Request(url, headers=headers)))
 
 
 def resolve_snapshot(source: dict, ref: str | None = None) -> dict:

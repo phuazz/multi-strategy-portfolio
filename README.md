@@ -209,7 +209,14 @@ private feed dependencies and the hosted read-only check.
 Each build resolves the engine commit first, fetches all inputs at that immutable SHA,
 and verifies each Git blob hash before parsing. A failed API lookup or a failed download
 of a published history file fails the run; it cannot read as "unchanged" or silently
-fall back to a different trade-history basis. Push failures also fail after bounded retries.
+fall back to a different trade-history basis.
+
+The daily monitor retries temporary GitHub API, download, Git transport and Pages failures
+after 5, 15 and 45 seconds per operation. A numeric Retry-After can extend a wait to
+120 seconds. Longer waits exhaust the budget. Only a final failure reaches the failure
+email step. Authentication errors, missing files, invalid data and failed tests stop
+immediately. Capture warnings remain independent.
+
 No upstream changes, cross-repository write credential or additional secret are required.
 
 The engine's daily price update can precede its local post-fill refresh. A recent price

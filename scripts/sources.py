@@ -20,17 +20,12 @@ import json
 import sys
 from pathlib import Path
 
-import requests
-
+from github_retry import read_bytes
 from source_revision import resolve_snapshot
-
-REQUEST_TIMEOUT = 30
 
 
 def _fetch_url(url: str) -> bytes:
-    resp = requests.get(url, timeout=REQUEST_TIMEOUT)
-    resp.raise_for_status()
-    return resp.content
+    return read_bytes(url)
 
 
 def load_sources(registry: dict, *, local: str | None = None) -> dict:
