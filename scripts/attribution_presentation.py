@@ -11,7 +11,7 @@ def etf_label(ticker, name=None):
 
 
 def bp(value):
-    return '-' if value is None else f'{value*10000:+.1f} bp'
+    return '-' if value is None else f'{value*10000:+z.1f} bp'
 
 
 def comparison_rows(attribution, kind):
@@ -70,7 +70,12 @@ def daily_drivers(attribution, etf_context=None, session=None):
         if row['contrib'] is None:
             continue
         active = None if proxy is None else row['contrib'] - row['avg_weight'] * proxy
-        priced.append(dict(row, usd_return=returns.get(row['ticker']), active=active))
+        # The live book holds USD marks fixed across a local holiday. The
+        # separate risk panel can still show a same-day currency move.
+        daily_return = returns.get(row['ticker'])
+        if period.get('includes_live_tail') and period['observations']==1 and row['avg_weight']>0:
+            daily_return = row['contrib']/row['avg_weight']
+        priced.append(dict(row, usd_return=daily_return, active=active))
     rank = 'active' if proxy is not None else 'contrib'
     ranked = sorted((row for row in priced if abs(row[rank]) > 1e-12),
                     key=lambda row: (-abs(row[rank]), row['ticker']))

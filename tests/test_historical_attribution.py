@@ -2,7 +2,44 @@
 from copy import deepcopy
 import pandas as pd
 import pytest
-from historical_attribution import build, validate, Marks, curve, histories
+from historical_attribution import build, validate, Marks, curve, histories, supplement_closes
+from attribution_presentation import daily_drivers
+
+
+@pytest.mark.parametrize('dates',[
+    ['2026-12-23','2026-12-24','2026-12-28'],
+    ['2026-12-30','2026-12-31','2027-01-04'],
+])
+def test_live_carries_usd_then_recognises_fx_on_reopening(dates):
+    # Python months are 1-indexed. Xetra closes while the US still trades.
+    b,r,n,p=fixture(dates,{'AAA':[100,100,100]},nav=[1.,1.,1.02])
+    b['live_track.json'].update(anchor_date=dates[0],anchor_equity=1.)
+    p['prices']['AAA']=p['prices']['AAA'].iloc[[0,2]]
+    p['currencies']['AAA']='EUR'
+    p['fx_symbols']['EUR']='EURUSD=X'
+    p['prices']['EURUSD=X']=curve(dates,[1.,.99,1.02])
+    marks=Marks(p,n.index[0],n.index[-1])
+    assert marks.usd('AAA',n.index[1])==99
+    assert marks.usd('AAA',n.index[1],live_book=True)==100
+    holiday=build(b,r,n.iloc[:2],p)['periods']['1D']
+    assert holiday['holiday_carries']==['AAA'] and holiday['etf_residual']==0
+    reopened=build(b,r,n,p)
+    day=reopened['periods']['1D']
+    assert day['etf_total']==pytest.approx(.02) and day['etf_residual']==pytest.approx(0)
+    assert daily_drivers(reopened)[0][0]['usd_return']==pytest.approx(.02)
+    p['prices']['EURUSD=X']=p['prices']['EURUSD=X'].iloc[1:]
+    assert build(b,r,n,p)['periods']['1D']['coverage']==0
+
+
+def test_dated_engine_gap_needs_matching_scale_and_preserves_primary_prices():
+    dates=['2026-11-30','2026-12-01','2026-12-02','2026-12-03']
+    vendor=curve(dates,[100,101,102,103]).iloc[[0,2,3]]
+    export=curve(dates,[100.01,101,102,103])
+    filled,used=supplement_closes(vendor,export)
+    assert used==[dates[1]] and list(filled)==[100,101,102,103]
+    assert supplement_closes(vendor,export*2)[1]==[]
+    assert supplement_closes(vendor.iloc[:1],export)[1]==[]
+    assert supplement_closes(vendor,export.iloc[[0,2,3]])[1]==[]
 
 
 def fixture(dates, prices, fills=None, nav=None):

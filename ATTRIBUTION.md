@@ -50,6 +50,15 @@ date-matched FX. An unstamped CNY engine export is not reused because it may
 already have been converted. Per-ETF pricing symbols, source and last-price dates,
 the acquisition timestamp and engine commit accompany the dataset.
 
+For a gap in a downloaded series, use the rounded USD or EUR engine export only
+on the missing date. Require at least two common closes within seven calendar
+days, all within 0.1% of the primary price. Record the dates used for each ETF.
+
+During the live extension, the core converts the local close to USD first.
+On a local exchange holiday the entire USD mark carries forward. The next local
+close recognises the accumulated currency change. The daily email uses these
+book returns for active impact. Standalone ETF risk retains valuation-date FX.
+
 An exchange holiday may use the last actual session close. An absent close on an
 open exchange session is unavailable. A missing FX mark is also unavailable.
 An incomplete ETF row has no full-period contribution and is excluded from winner

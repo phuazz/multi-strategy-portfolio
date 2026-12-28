@@ -312,7 +312,9 @@ def email_digest(r, preview=False):
             holding = selected[0]
             notes.append(f'The {holding["avg_weight"]:.1%} allocation to {etf_label("SHY")} had the largest '
                          f'measured active impact ({bp(holding["active"])} versus SPY).')
-        notes.append('Active = start weight × (ETF USD return − SPY return). Ranked by absolute active impact.')
+        notes.append('Active = start weight × (ETF USD return in the model − SPY return). Ranked by absolute active impact.')
+        if period.get('includes_live_tail') and period.get('holiday_carries'):
+            notes.append('On local exchange holidays the live model carries the last USD close, including its exchange rate.')
         notes.append(f'Shown {bp(bridge["shown"])} · other priced {bp(bridge["other"])} · '
                      f'unassigned {bp(bridge["unassigned"])} = model excess {bp(bridge["total"])}.')
     elif not selected:
@@ -549,12 +551,14 @@ def report_pdf(r, path, preview=False):
     attr=r['attribution']; strategy_rows=comparison_rows(attr,'strategy')
     strategy_scale=max([abs(x[h]) for x in strategy_rows for h in ('1D','1M') if x[h] is not None]+[.000001])
     t(['Strategy','1D','1M'],[[x['name']]+[BarValue(x[h],strategy_scale,label=bp(x[h])+(' *' if x[h+'_coverage']<.999999 else '')) for h in ('1D','1M')] for x in strategy_rows],[width*.6,width*.2,width*.2])
-    p(f'Common scale 0-{strategy_scale*10000:.1f} bp. *Published net strategy return; underlying ETF price verification is incomplete.','small')
+    partial = any(x[h+'_coverage']<.999999 for x in strategy_rows for h in ('1D','1M'))
+    note = ' *Underlying ETF prices are incomplete for this strategy.' if partial else ''
+    p(f'Common scale 0-{strategy_scale*10000:.1f} bp.'+note,'small')
     for hz in ('1D','1M'):
         ap=attr['periods'][hz]
         flag=' <b>Residual requires review.</b>' if ap['etf_residual'] is not None and abs(ap['etf_residual'])>=.0005 else ''
         p('<b>Reconciliation '+hz+':</b> '+escape(bridge_text(ap))+flag,'small')
-    p('Source: historical model holdings and USD price marks. ETF marks are gross; strategy returns include source costs. The selected ETF rows are a subset; reconciliation includes all holdings. Residuals remain unexplained.','small')
+    p('Historical model holdings and USD marks. ETF figures are gross. Strategy returns include source costs. All holdings enter the totals. The live book carries the last USD close on local holidays.','small')
     flow.append(PageBreak())
     if r.get('return_context'):
         p('Return context and risk','title')

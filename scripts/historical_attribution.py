@@ -18,6 +18,7 @@ METHOD = ('Historical published model holdings, effective after their fill-date 
           'daily contributions linked using prior official NAV / starting NAV. '
           'ETF contributions are gross of model trading costs; strategies use published '
           'net sleeve returns through the engine anchor and fixed-book marks thereafter. '
+          'The live book carries the last USD close, including its exchange rate, on local holidays. '
           'Unexplained residuals are shown separately.')
 
 
@@ -120,6 +121,25 @@ def symbol_for(ticker, registry, bundle):
     return registry['etf_meta'].get(ticker, {}).get('tradeAs', ticker)
 
 
+def supplement_closes(vendor, exported):
+    """Use actual dated engine closes in vendor gaps only on a matching price basis."""
+    if exported is None:
+        return vendor, []
+    gaps = exported.index.difference(vendor.index)
+    common = vendor.index.intersection(exported.index).sort_values()
+    if not len(gaps) or not len(common):
+        return vendor, []
+    # The export rounds to four significant digits. Reject nearby scale breaks
+    # (splits, dividends or a currency mismatch) rather than splicing them.
+    ratio = exported.loc[common]/vendor.loc[common]
+    use = []
+    for day in gaps:
+        neighbours = ratio.loc[day-pd.Timedelta(days=7):day+pd.Timedelta(days=7)]
+        if len(neighbours)>=2 and neighbours.between(.999,1.001).all():
+            use.append(day)
+    return pd.concat([vendor,exported.loc[use]]).sort_index(), [str(d.date()) for d in use]
+
+
 def fetch_panel(bundle, registry, end, *, fetch=True):
     """One native adjusted-close acquisition for all period holdings, including exits.
 
@@ -135,7 +155,7 @@ def fetch_panel(bundle, registry, end, *, fetch=True):
     currencies = {t: 'EUR' if s.endswith('.DE') else 'CNY' if s.endswith('.SZ') else 'USD' for t,s in symbols.items()}
     fx_symbols = {'EUR': 'EURUSD=X', 'CNY': 'CNYUSD=X'}
     requested = sorted(set(symbols.values()) | {fx_symbols[c] for c in currencies.values() if c != 'USD'})
-    raw_series, sources = {}, {}
+    raw_series, sources, supplemented = {}, {}, {}
     for symbol in set(symbols.values()):
         entry = bundle.get('holdings_prices_1y.json', {}).get('prices', {}).get(symbol)
         if entry and not symbol.endswith('.SZ'):
@@ -156,12 +176,16 @@ def fetch_panel(bundle, registry, end, *, fetch=True):
                     s = close[symbol].dropna()
                     if not s.empty:
                         s.index = pd.to_datetime(s.index).tz_localize(None).normalize()
-                        raw_series[symbol] = curve(s.index, s.values)
+                        observed = curve(s.index, s.values)
+                        raw_series[symbol], dates = supplement_closes(observed, raw_series.get(symbol))
                         sources[symbol] = 'Yahoo Finance adjusted close'
+                        if dates:
+                            sources[symbol] += ' with dated engine closes (rounded)'
+                            supplemented[symbol] = dates
         except Exception as exc:
             print(f'  [attribution] supplemental price acquisition unavailable: {type(exc).__name__}')
     return {'prices':raw_series, 'symbols':symbols, 'currencies':currencies,
-            'fx_symbols':fx_symbols, 'sources':sources,
+            'fx_symbols':fx_symbols, 'sources':sources, 'supplemented':supplemented,
             'acquired_at_utc':datetime.now(timezone.utc).isoformat()}
 
 
@@ -183,16 +207,21 @@ class Marks:
         if s is None or expected not in s.index: return None
         return float(s.loc[expected])
 
-    def usd(self, ticker, day):
-        key=(ticker,day)
+    def usd(self, ticker, day, *, live_book=False):
+        key=(ticker,day,live_book)
         if key in self.cache: return self.cache[key]
         symbol=self.panel['symbols'].get(ticker,ticker)
         ccy=self.panel['currencies'].get(ticker,'USD')
         calendar='XETR' if ccy=='EUR' else 'SSE' if ccy=='CNY' else None if symbol.endswith('-USD') else 'NYSE'
         value=self.native(symbol,day,calendar)
         if value is not None and ccy!='USD':
-            # FX must be stamped on the valuation date; no open-day forward fill.
-            rate=self.native(self.panel['fx_symbols'][ccy],day,None)
+            # The engine converts at the local close before projecting its live
+            # book. Standalone risk returns still mark FX on the valuation day.
+            fx_day = day
+            if live_book and calendar:
+                dates = self.sessions[calendar]
+                fx_day = dates[dates <= day][-1]
+            rate=self.native(self.panel['fx_symbols'][ccy],fx_day,None)
             value=value*rate if rate is not None else None
         self.cache[key]=value
         return value
@@ -241,6 +270,7 @@ def period(bundle, registry, nav, history, marks):
     avg=defaultdict(float); strat_avg=defaultdict(float); owners=defaultdict(set)
     missing_weight=defaultdict(float); missing_strategy=defaultdict(float); missing_rows=set(); issues=[]; daily=[]
     incomplete_live=set()
+    holiday_carries=set()
     live_legs=None
     if end>anchor:
         live_legs,_=position_legs(history,overlay,registry,anchor)
@@ -259,9 +289,10 @@ def period(bundle, registry, nav, history, marks):
         for (code,ticker),weight in legs.items():
             if weight<=0: continue
             owners[ticker].add(code)
-            p0,p1=marks.usd(ticker,prev),marks.usd(ticker,day)
+            p0=marks.usd(ticker,prev,live_book=is_live)
+            p1=marks.usd(ticker,day,live_book=is_live)
             if is_live:
-                base=marks.usd(ticker,anchor)
+                base=marks.usd(ticker,anchor,live_book=True)
                 if base is None: p0=None
                 effective=weight*float(live['anchor_equity'])/float(nav[prev])*(p0/base) if p0 is not None else weight
             else: effective=weight
@@ -270,6 +301,10 @@ def period(bundle, registry, nav, history, marks):
                 missing_weight[ticker]+=effective; missing_strategy[code]+=effective
                 if is_live or code in ('TILT','DEFENSIVE'): incomplete_live.add(code)
                 missing_rows.add((ticker,str(day.date())));continue
+            if is_live:
+                venue={'EUR':'XETR','CNY':'SSE'}.get(marks.panel['currencies'].get(ticker))
+                if venue and (day not in marks.sessions[venue] or prev not in marks.sessions[venue]):
+                    holiday_carries.add(ticker)
             contribution=effective*(p1/p0-1)
             coverage+=effective
             day_etf[ticker]+=contribution; leg_c[code,ticker]+=contribution*factor
@@ -299,6 +334,8 @@ def period(bundle, registry, nav, history, marks):
                      'contrib':etf_c[t] if complete else None,'known_contrib':etf_c[t],
                      'coverage':1-missing_weight[t]/avg[t] if avg[t] else 1,
                      'price_symbol':symbol,'price_asOf':str(observed.index[-1].date()) if len(observed) else None,
+                     'engine_close_dates':[d for d in marks.panel.get('supplemented',{}).get(symbol,[])
+                                           if str(min(anchor,start).date())<=d<=str(end.date())],
                      'price_source':marks.panel['sources'].get(symbol,'Unavailable')})
     strategies=[]
     for code in sorted(set(strat_avg)|set(strat_c)):
@@ -315,7 +352,7 @@ def period(bundle, registry, nav, history, marks):
             'issues':issues,'etf':rows,'strategy':strategies,'daily':daily,'model_return':total,
             'etf_total':etotal,'strategy_total':stotal,'etf_residual':total-etotal,'strategy_residual':total-stotal,
             'coverage':1-sum(missing_weight.values())/sum(avg.values()) if sum(avg.values()) else 0,
-            'includes_live_tail':end>anchor,
+            'includes_live_tail':end>anchor,'holiday_carries':sorted(holiday_carries),
             'missing_marks':[{'ticker':t,'date':d} for t,d in sorted(missing_rows)],'reconciled':True}
     return result
 
