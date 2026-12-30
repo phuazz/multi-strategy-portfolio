@@ -198,6 +198,10 @@ def build(d, now, market_context=None):
               f'Dashboard: {PAGE}', f'Data: {URL}']
     warnings = d['health'].get('dashboard_only_history_warnings', [])
     dashboard_note = 'Historical gaps in dashboard comparators: ' + ', '.join(warnings) + '.' if warnings else ''
+    if d.get("report_archives"):
+        note = "Archived US closes used for returns and risk: " + ", ".join(
+            f"{day} ({rev[:7]})" for day,rev in d["report_archives"].items()) + "."
+        dashboard_note = (dashboard_note + " " + note).strip()
     if dashboard_note:
         lines.append(dashboard_note)
     report={'subject':f'Multi-Strategy morning | {state} | NAV {end:%Y-%m-%d}',

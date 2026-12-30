@@ -264,6 +264,8 @@ def main():
             context,context_status = None,'excluded_from_shared_copy'
             if not args.check_ready and (not args.shared or os.environ.get('SHARE_BRIEFING')=='true'):
                 context,context_status=fetch_context(d['meta']['live_asOf'],now,local_path=args.market_context)
+            from report_sessions import restore
+            d=restore(d)
             report=build(d,now,market_context=context)
             report['portfolio_only'] = args.shared and os.environ.get('SHARE_BRIEFING') != 'true'
             report.update(fetch_combined(report['nav_date'],now,d['equity']['benchmarks'].get('SPY',{}),

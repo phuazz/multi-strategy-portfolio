@@ -232,3 +232,36 @@ def test_read_only_reprice_uses_prior_instructions_and_rejects_a_different_nav()
     seed["base"]["nav"] += .01
     with pytest.raises(ValueError,match="Diagnostic return"):
         hv.verify_booked(seed,d,day,{day:.0002})
+
+
+def test_run_checks_upstream_changes_before_advancing(monkeypatch):
+    """A same-day replay never reaches the live source comparison."""
+    import base64
+    import zlib
+    import source_revision
+    import deliver_morning
+
+    base = {"as_of":"2026-12-23"}
+    seed = {"day":base["as_of"],"base":base}
+    monkeypatch.setenv("COMBINED_MARK_SEED", base64.urlsafe_b64encode(
+        zlib.compress(json.dumps(seed).encode())).decode())
+    monkeypatch.setenv("VERIFY_ONLY","true")
+    monkeypatch.setattr(hv,"last_completed_session",lambda now:date.fromisoformat("2026-12-24"))
+    monkeypatch.setattr(hv,"get_file",lambda *args:(base,"sha"))
+    monkeypatch.setattr(deliver_morning,"GitHubLedger", Mock())
+    monkeypatch.setattr(deliver_morning,"freshness",lambda *a:[])
+    response = Mock(content=b"example")
+    response.json.return_value = {"meta":{"source_blobs":{"nav":"old"}}}
+    monkeypatch.setattr(hv.requests,"get",Mock(return_value=response))
+    snapshot = {"files":{"nav":"new"}}
+    monkeypatch.setattr(source_revision,"resolve_snapshot",lambda source:snapshot)
+    continuation = Mock()
+    monkeypatch.setattr(hv,"continue_book",continuation)
+    monkeypatch.setattr(hv,"ensure_deployed",Mock(side_effect=AssertionError("Dry run attempted publication")))
+    with pytest.raises(ValueError,match="Waiting for published core"):
+        hv.run()
+    continuation.assert_not_called()
+    snapshot["files"]["nav"] = "old"
+    hv.run()
+    continuation.assert_called_once()
+    assert continuation.call_args.kwargs["dry"]

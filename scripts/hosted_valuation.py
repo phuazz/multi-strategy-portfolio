@@ -317,7 +317,7 @@ def run():
     r.raise_for_status()
     d = r.json()
     source = load_registry("multi-strategy-portfolio")["source"]
-    require(not freshness(d,now) and not changed_files(d["meta"],resolve_snapshot(source)),
+    require(not freshness(d,now) and not changed_files(d["meta"],resolve_snapshot(source),source),
             "Waiting for published core")
     release = continue_book(ledger,seed,base,d,day,git_blob(r.content),dry=dry)
     if not dry:

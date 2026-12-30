@@ -556,8 +556,9 @@ def report_pdf(r, path, preview=False):
     p(f'Common scale 0-{strategy_scale*10000:.1f} bp.'+note,'small')
     for hz in ('1D','1M'):
         ap=attr['periods'][hz]
-        flag=' <b>Residual requires review.</b>' if ap['etf_residual'] is not None and abs(ap['etf_residual'])>=.0005 else ''
-        p('<b>Reconciliation '+hz+':</b> '+escape(bridge_text(ap))+flag,'small')
+        flag=' <b>Residual requires review.</b>' if ap['status'] != 'unavailable' and ap['etf_residual'] is not None and abs(ap['etf_residual'])>=.0005 else ''
+        status = 'Attribution unavailable. ' if ap['status'] == 'unavailable' else ''
+        p('<b>Reconciliation '+hz+':</b> '+status+escape(bridge_text(ap))+flag,'small')
     p('Historical model holdings and USD marks. ETF figures are gross. Strategy returns include source costs. All holdings enter the totals. The live book carries the last USD close on local holidays.','small')
     flow.append(PageBreak())
     if r.get('return_context'):

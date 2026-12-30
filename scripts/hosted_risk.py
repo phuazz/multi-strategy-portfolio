@@ -74,6 +74,16 @@ def forward(seed, release, cache, ledger=None):
             "Invalid forward calendar")
     require(all(seed["end"] < t <= day for t in cache), "Unexpected cached close")
     history = {**seed["history"], **cache}
+    # An approved private replay can book intervening closes without issuing
+    # intermediate releases. Never overwrite a public or previously cached point.
+    for t, row in seed.get("replayed", {}).items():
+        require(seed["end"] < t < day and t in dates and len(row) == 4,
+                "Unexpected replayed session")
+        point(row[0], dict(zip(STRATEGIES, row[1:], strict=True)))
+        if t in history:
+            require(np.allclose(history[t],row,atol=1e-7,rtol=0), "Conflicting replayed close")
+        else:
+            history[t] = row
     latest = public_point(release)
     if day in history:
         require(np.allclose(history[day],latest,atol=1e-7,rtol=0), "Conflicting booked close")
