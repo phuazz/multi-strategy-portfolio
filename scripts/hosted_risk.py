@@ -134,7 +134,7 @@ def calculate(data, release, seed, cache, ledger=None):
 
 
 def attach(report, data, release, ledger, out, *, dry=False):
-    from risk_page import draw, email_beta_image
+    from risk_page import draw, email_risk_panel
     seed = decode(os.environ["MORNING_RISK_HISTORY"])
     existing,sha = ledger.read(CACHE)
     cache = existing["rows"] if existing else {}
@@ -149,12 +149,10 @@ def attach(report, data, release, ledger, out, *, dry=False):
     require(all(abs(snap[k] - release["exposure"][k][-1]/100) < 1e-7
                 for k in ("sentiment", "thrust")), "Beta snapshot differs from closing overlays")
     report["risk_update"] = [
-        f"Estimated beta now {snap['combined']:.2f} (63-session core {snap['core']:.2f}, "
-        f"sentiment {snap['sentiment']:+.2f}, breadth {snap['thrust']:+.2f}). "
-        f"Realised 63-session beta {panel['beta'].combined.iloc[-1]:.2f}.",
-        f"20-session sentiment contribution {z['sentiment_pp']:+.2f} pp of {z['combined_return']:+.2%}, "
-        f"{z['shares'].sentiment:.1%} of variance.",
+        f"Ex-ante beta = 63D core + sentiment ({snap['sentiment']:+.2f}) + breadth ({snap['thrust']:+.2f}), assuming unit overlay beta.",
+        f"Crowd Sentiment contributed {z['sentiment_pp']:+.2f} pp to the {z['combined_return']:+.2%} "
+        f"portfolio return over 20 sessions.",
     ]
-    report["beta_image"] = email_beta_image(s["six_month"])
+    report["risk_panel"] = email_risk_panel(z,panel)
     if updated != cache and not dry:
         ledger.write(CACHE, {"status":"verified","rows":updated},sha)

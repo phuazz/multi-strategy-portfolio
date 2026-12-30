@@ -49,7 +49,7 @@ def six_month_chart(c,h,x,y,w,depth,panel,mode,large=False):
     title='Closing equity exposure' if pct else 'Ex-ante vs realised beta'
     label(x,y,title,20 if large else 11,INK,True)
     if large:
-        label(x+w,y,"vs SPY",16,MUTED,True,True)
+        label(x+w,y,"% of NAV" if pct else "vs SPY",16,MUTED,True,True)
     keys = ([('combined','Combined',TEAL),('core','Core',SLATE)] if pct else
             [('ex_ante','Ex-ante',GOLD),('combined','63D combined',TEAL),('core','63D core',SLATE)])
     for i,(name,caption,col) in enumerate(keys):
@@ -96,10 +96,6 @@ def six_month_chart(c,h,x,y,w,depth,panel,mode,large=False):
         c.restoreState()
         c.setFillColor(HexColor(col))
         c.circle(right,h-py(frame[key].iloc[-1]),4 if large else 2,stroke=0,fill=1)
-    if large:
-        note = (f"Simulation until {panel['handover']:%d %b %Y}   /   Forward record shaded"
-                if first < panel['handover'] else "Forward paper record")
-        label(x,h-8,note,16,MUTED)
 
 def verify_beta_paths(page, count, *, with_equity=False):
     """Verify one horizontal segment per interval, even when beta stays flat."""
@@ -121,25 +117,59 @@ def verify_beta_paths(page, count, *, with_equity=False):
     require(others==[count]*(4 if with_equity else 2), "Incomplete rolling or exposure series")
 
 
-def email_beta_image(panel):
+def email_chart(panel,mode):
     """Render the same vector chart to an inline PNG with a readable text fallback."""
     import base64
     from io import BytesIO
     import pymupdf
     buffer=BytesIO()
-    canvas=Canvas(buffer,pagesize=(500,294))
-    six_month_chart(canvas,294,6,22,488,222,panel,'beta',True)
+    from rolling_risk import require
+    canvas=Canvas(buffer,pagesize=(500,252))
+    six_month_chart(canvas,252,6,22,488,222,panel,mode,True)
     canvas.save()
     with pymupdf.open(stream=buffer.getvalue(),filetype='pdf') as doc:
-        verify_beta_paths(doc[0],panel['count'])
+        if mode=='beta':
+            verify_beta_paths(doc[0],panel['count'])
+        else:
+            paths=[len(p['items']) for p in doc[0].get_drawings() if len(p['items'])>10]
+            require(paths==[panel['count']]*2, "Incomplete equity exposure image")
         png=doc[0].get_pixmap(matrix=pymupdf.Matrix(2.4,2.4)).tobytes("png")
-    last=panel["beta"].iloc[-1]
-    full=panel["full"]
-    basis=(f" Includes simulation through {stamp(panel['handover'])}." if panel["start"]<panel["handover"] else "")
-    estimate = f"{panel['snapshot']['combined']:.2f}"
-    return dict(estimate=estimate,src="data:image/png;base64,"+base64.b64encode(png).decode(),
-                alt=f"Ex-ante beta at each close (63-session core plus closing overlays at unit beta), latest {estimate}. Realised 63-session beta vs SPY was {last.combined:.2f} combined and {last.core:.2f} core."+basis,
-                caption=f"Six months to {stamp(panel['end'])} · {panel['count']} returns. Combined beta {full.combined:.2f}, core {full.core:.2f}.",
+    last=panel[mode].iloc[-1]
+    if mode=='beta':
+        alt=(f"Estimated beta {last.ex_ante:.2f}. Realised 63-session beta vs SPY "
+             f"{last.combined:.2f} combined and {last.core:.2f} core.")
+    else:
+        alt=f"Closing equity exposure as a share of NAV was {last.combined:.1%} combined and {last.core:.1%} core."
+    return dict(src="data:image/png;base64,"+base64.b64encode(png).decode(),alt=alt)
+
+
+def contribution_rows(z):
+    """Use one set of formatted strategy figures in the email and PDF."""
+    forward=z['forward']
+    for i,k in enumerate((*STRATEGIES,'total')):
+        total=k=='total'
+        vals=[forward['levels'][k].iloc[-1],
+              sum(z['exposure'].values()) if total else z['exposure'][k],
+              z['metrics']['combined']['beta'] if total else forward['beta'][k],
+              1. if total else z['shares'][k]]
+        yield ['Combined' if total else NAMES[i]] + [
+            format(0. if abs(v)<.00005 else v,'.3f' if j==2 else '.1%') for j,v in enumerate(vals)]
+
+
+def email_risk_panel(z,panel):
+    from rolling_risk import require
+    require(z['day']==panel['end'], "Mismatched risk and chart dates")
+    snap=panel['snapshot']
+    m=z['metrics']
+    measures=[('Ex-ante beta',f"{snap['combined']:.2f}",f"63D core {snap['core']:.2f}")]
+    for name,k,fmt in [('20D beta','beta','.2f'),('20D ann. vol.','vol','.1%'),('20D tracking error','tracking','.1%')]:
+        measures.append((name,format(m['combined'][k],fmt),'Core '+format(m['core'][k],fmt)))
+    basis=(f"Forward record shaded from {stamp(panel['handover'])}. Earlier data simulated."
+           if panel["start"]<panel["handover"] else "Forward paper record.")
+    return dict(metrics=measures,rows=list(contribution_rows(z)),
+                window=f"20 sessions through {stamp(z['day'])} | S&P 500 total-return proxy (SPY)",
+                charts=[email_chart(panel,k) for k in ('beta','equity')],
+                caption=f"Six months from {stamp(panel['start'])}. {basis}",
                 count=panel['count'])
 
 
@@ -237,19 +267,16 @@ def draw(z,path,study=None):
     for i,label in enumerate(('Strategy','Latest close','20D average','Beta contribution','Risk share')):
         text(xs[i],446,label,8.8,MUTED,True,i>0)
     line(L,453,R,453)
-    for i,k in enumerate((*STRATEGIES,'total')):
+    for i,row in enumerate(contribution_rows(z)):
         top=470+24*i
-        total=k=='total'
+        total=i==len(STRATEGIES)
         if total:
             block(L,top-15,R-L,23,'#edf5f5')
-            vals=[forward['levels'].total.iloc[-1],sum(z['exposure'].values()),metrics['combined']['beta'],1.]
         else:
             block(L+1,top-7,7,7,PALETTE[i])
-            vals=[forward['levels'][k].iloc[-1],z['exposure'][k],forward['beta'][k],z['shares'][k]]
-        text(xs[0],top,'Combined' if total else NAMES[i],9.5,INK,True)
-        for j,v in enumerate(vals,1):
-            if abs(v)<.00005: v=0.
-            text(xs[j],top,format(v,'.3f' if j==3 else '.1%'),10,TEAL if total else INK,total or j==4,True)
+        text(xs[0],top,row[0],9.5,INK,True)
+        for j,v in enumerate(row[1:],1):
+            text(xs[j],top,v,10,TEAL if total else INK,total or j==4,True)
         line(L,top+8,R,top+8)
     text(L,567,'Average exposure uses the opening position for each return. Beta contributions use the booked strategy returns after costs.',8.5,MUTED)
     text(L,579,'The standalone core can differ slightly from its contribution within the combined book. Figures may differ due to rounding.',8.5,MUTED)

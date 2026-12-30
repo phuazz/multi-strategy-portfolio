@@ -9,7 +9,8 @@ import pytest
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
 from morning_mime import compose, inline_parts, verify_message
 from nyse_sessions import _NYSE
-from risk_page import email_beta_image
+from risk_page import email_risk_panel
+from render_morning import risk_digest
 from rolling_risk import six_month_panel
 
 
@@ -95,15 +96,33 @@ def test_missing_or_disagreeing_series():
         six_month_panel(study,linked,spy)
 
 
-def test_inline_chart_round_trip():
-    image=email_beta_image(six_month_panel(*sample("2026-12-24")))
-    assert '0.70' in image["alt"] and 'simulation' in image["alt"]
-    html=f'<img src="{image["src"]}" alt="{image["alt"]}">'
-    verify_message(image["alt"]+"\n"+image["caption"],html,b"%PDF")
-    with pytest.raises(ValueError,match="one inline"):
-        inline_parts(html+html,'duplicate')
+def test_risk_panel_metrics_strategy_and_two_chart_round_trip():
+    panel=six_month_panel(*sample("2026-12-24"))
+    z=dict(day=panel["end"],metrics=dict(combined=dict(beta=.6,vol=.135,tracking=.1),
+           core=dict(beta=.3,vol=.09,tracking=.16)),
+           exposure=dict(core=.60,sentiment=.28,thrust=0.),
+           shares=dict(core=.55,sentiment=.45,thrust=0.),
+           forward=dict(levels=pd.DataFrame([dict(core=.60,sentiment=.30,thrust=0.,total=.90)]),
+                        beta=dict(core=.32,sentiment=.28,thrust=0.)))
+    risk=email_risk_panel(z,panel)
+    assert [m[1] for m in risk["metrics"]]==['0.60','0.60','13.5%','10.0%']
+    assert risk["rows"][1]==['Crowd Sentiment','30.0%','28.0%','0.280','45.0%']
+    assert risk["rows"][-1]==['Combined','90.0%','88.0%','0.600','100.0%']
+    beta,equity=risk["charts"]
+    assert '0.70' in beta["alt"] and '90.0%' in equity["alt"]
+    assert 'simulated' in risk["caption"]
+    html,lines=risk_digest(risk,['Model assumptions','Return contribution'])
+    assert html.count('<img ')==2 and html.count('class="risk-stat"')==4
+    assert all(' | '.join(row) in lines for row in risk['rows'])
+    verify_message("\n".join(lines),html,b"%PDF")
+    for bad in (html.replace(equity['src'],beta['src']),html+html,
+                f'<img src="{beta["src"]}">'):
+        with pytest.raises(ValueError,match="distinct beta and equity"):
+            inline_parts(bad,'duplicate')
     with pytest.raises(ValueError,match="Invalid"):
         inline_parts('<img src="data:image/png;base64,?">','bad')
+    with pytest.raises(ValueError,match="Mismatched"):
+        email_risk_panel(dict(z,day=panel["start"]),panel)
 
 
 def test_notice_keeps_plain_and_html_without_attachments():

@@ -32,7 +32,14 @@ def test_handover_preserves_matched_periods(days):
     assert long["model"]==pytest.approx(.133) and period_label(long)=="1W*"
     assert long["sentiment"]==pytest.approx(.036) and long["thrust"]==pytest.approx(-.005)
     assert excess(long).text=="+11.30pp"
-    html,plain=combined_email(section)
+    html,plain=combined_email(section,report['performance'])
+    assert html.count('<table')==1 and html.count('scope="row"')==2
+    assert 'Combined<br>excess' in html and 'Core<br>excess' in html
+    assert any('1D | ' in line and line.endswith('+3.00% | +2.00% | +1.00% | +2.00 | +1.00') for line in plain)
+    assert any('1W* | ' in line and line.endswith('+13.30% | +1.00% | +2.00% | +11.30 | -1.00') for line in plain)
+    for invalid_peer,reason in [(dict(day,start=start),'dates'),(dict(day,SPY=.02),'benchmark')]:
+        with pytest.raises(ValueError,match=reason):
+            combined_email(section,[invalid_peer,week])
     assert all("Includes simulation" in value for value in [html," ".join(plain)])
     for invalid in [[],[dict(booked,model=.04)],[dict(booked,SPY=.011)],[booked,week]]:
         report["combined_performance"]=dict(rows=invalid)

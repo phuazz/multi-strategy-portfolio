@@ -96,7 +96,7 @@ def shell(title, content, wide=False):
     return f'''<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light"><title>{escape(title)}</title>
-<style>html{{-webkit-text-size-adjust:100%}}body{{margin:0;background:#fafaf8;color:{INK};font:16px/1.6 Arial,sans-serif}}p{{max-width:70ch}}a{{color:#1d4ed8}}.wrap{{max-width:{width}px;margin:auto;padding:32px 24px}}.card{{border:1px solid {BORDER};border-radius:8px;padding:18px;background:#ffffff}}h1{{font:36px/1.15 Georgia,serif;margin:8px 0 16px}}h2{{font-size:18px;margin:26px 0 8px}}.small{{font-size:13px;color:{MUTED}}}@media(max-width:480px){{td.wrap{{padding:18px 14px!important;font-size:16px!important}}h1{{font-size:30px}}.card{{padding:12px}}th,td{{font-size:14px!important;padding:8px 4px!important}}}}</style></head>
+<style>html{{-webkit-text-size-adjust:100%}}body{{margin:0;background:#fafaf8;color:{INK};font:16px/1.6 Arial,sans-serif}}p{{max-width:70ch}}a{{color:#1d4ed8}}.wrap{{max-width:{width}px;margin:auto;padding:32px 24px}}.card{{border:1px solid {BORDER};border-radius:8px;padding:18px;background:#ffffff}}h1{{font:36px/1.15 Georgia,serif;margin:8px 0 16px}}h2{{font-size:18px;margin:26px 0 8px}}.small{{font-size:13px;color:{MUTED}}}@media(max-width:740px){{.risk-plot{{display:block!important;width:100%!important;max-width:500px!important;margin:12px auto!important}}.risk-stat{{width:50%!important}}}}@media(max-width:480px){{td.wrap{{padding:18px 14px!important;font-size:16px!important}}h1{{font-size:30px}}.card{{padding:12px}}th,td{{font-size:14px!important;padding:8px 4px!important}}}}@media(max-width:480px){{.risk-grid td,.risk-grid th{{font-size:12px!important;padding:7px 2px!important}}}}.perf th,.perf td{{padding:4px 6px;border-bottom:1px solid #e2e6e6;text-align:right;white-space:nowrap}}.perf th:first-child,.perf .start{{text-align:left}}.perf .start{{color:#506175;font-size:12px}}.perf .lead{{background:#edf6f5;font-weight:bold}}.perf thead th{{font-size:13px;color:#344c60}}@media(max-width:620px){{.perf .start{{display:none!important}}.perf td,.perf th{{font-size:12px!important;padding:5px 2px!important}}}}@media(max-width:370px){{.perf td,.perf th{{font-size:11px!important;padding:5px 1px!important}}}}</style></head>
 <body style="margin:0;background:#fafaf8;color:{INK};font-family:Arial,sans-serif;font-size:16px;line-height:1.6"><table role="presentation" align="center" width="100%" style="width:100%;max-width:{width}px;margin:0 auto;border-collapse:collapse"><tr><td class="wrap" style="padding:20px 16px;background:#fff">
 <p style="font-size:12px;letter-spacing:1.2px;color:{MUTED};margin:0">MULTI-STRATEGY PORTFOLIO / PAPER MODEL</p>{content}
 <p class="small" style="font-size:13px;color:{MUTED};border-top:1px solid {BORDER};padding-top:18px"><a href="{PAGE}">Open dashboard</a> &nbsp;|&nbsp; <a href="{URL}">Source data</a><br>Personal model portfolio. USD. Hypothetical returns, not account performance.</p></td></tr></table></body></html>'''
@@ -133,34 +133,51 @@ def inception_note(section):
                  for row in section.get('rows', []) if row.get('since_inception')), '')
 
 
-def combined_email(section):
-    heading = 'Combined model performance'
-    body = '<section id="combined-performance"><h2>'+heading+'</h2>'
-    text = [heading]
-    rows = section['rows']
+def combined_email(section, core_rows=()):
+    """One row per matched valuation window, with one benchmark for both books."""
+    rows=section['rows']
+    core={row['period']:row for row in core_rows}
+    body='<section id="combined-performance">'
+    text=[]
     if rows:
-        headers = ('Period / start', 'Combined', SPY_LABEL, 'Excess')
-        body += '<table style="width:100%;max-width:540px;border-collapse:collapse"><thead><tr>'
-        for i,header in enumerate(headers):
-            align = 'right' if i else 'left'
-            body += f'<th scope="col" style="text-align:{align};padding:4px;font-size:13px">{escape(header)}</th>'
-        body += '</tr></thead><tbody>'
-        text.append(' · '.join(headers))
+        headers=('Period','Start','Combined','Core','SPY','Combined excess','Core excess')
+        text.append(' | '.join(headers)+' (excess in pp)')
+        body+=('<table class="perf" cellpadding="4" width="100%" style="width:100%;'
+               'border-collapse:collapse;font-size:14px;line-height:1.25;color:#172a3b">'
+               '<thead style="background:#f3f5f3"><tr>')
+        classes=('','start','lead','','','lead','')
+        for name,cls in zip(headers,classes):
+            label=name.replace(' excess','<br>excess')
+            body+=f'<th scope="col" class="{cls}">{label}</th>'
+        body+='</tr></thead><tbody>'
         for row in rows:
-            start = close_label(row['start'])
-            label = period_label(row)
-            relative = excess(row)
-            values = [pct(row['model']), pct(row['SPY']) if row['SPY'] is not None else '–', relative.text]
-            style = f'padding:4px;border-top:1px solid {BORDER}'
-            body += f'<tr><th scope="row" style="{style};text-align:left">{label}<br><span style="font-size:12px;font-weight:normal">{start}</span></th>'
-            for value,colour in zip(values,(INK,MUTED,relative.colour)):
-                body += f'<td style="{style};text-align:right;color:{colour};white-space:nowrap">{value}</td>'
-            body += '</tr>'
-            text.append(' · '.join([label,start,*values]))
-        body += '</tbody></table>'
+            peer=core.get(row['period'])
+            if peer is not None:
+                if (peer['start'],peer['end'])!=(row['start'],row['end']):
+                    raise ValueError('Email performance dates differ')
+                if (peer.get('SPY') is None)!=(row.get('SPY') is None) or (
+                        row.get('SPY') is not None and not math.isclose(peer['SPY'],row['SPY'],abs_tol=1e-8)):
+                    raise ValueError('Email benchmark returns differ')
+            start=close_label(row['start'])
+            model=row['model']
+            rel,core_rel=excess(row),excess(peer or {})
+            values=[period_label(row),start,pct(model),pct(peer['model']) if peer else '-',
+                    pct(row['SPY']) if row.get('SPY') is not None else '-',
+                    rel.text.removesuffix('pp'),core_rel.text.removesuffix('pp')]
+            text.append(' | '.join(values))
+            body+=f'<tr><th scope="row" title="{start}">{values[0]}</th>'
+            colours=[None,GREEN if model>0 else RED if model<0 else INK,None,None,rel.colour,core_rel.colour]
+            for value,cls,colour in zip(values[1:],classes[1:],colours):
+                style=f' style="color:{colour}"' if colour else ''
+                body+=f'<td class="{cls}"{style}>{value}</td>'
+            body+='</tr>'
+        body+='</tbody></table>'
+        key='SPY is the S&P 500 total-return proxy. Excess in pp.'
+        body+=f'<p class="small" style="margin:5px 0 0;line-height:1.35">{escape(key)}</p>'
+        text.append(key)
     if section.get("has_simulation"):
         basis=basis_note(section)
-        body+='<p class="small">'+escape(basis)+'</p>'
+        body+='<p class="small" style="margin:2px 0;line-height:1.35;max-width:78ch">'+escape(basis)+'</p>'
         text.append(basis)
     note = section['note'] or inception_note(section)
     if rows and any(row['SPY'] is None for row in rows):
@@ -192,64 +209,110 @@ def historical_line(history):
             f"USD CAGR after costs {pct(full['model'])} vs {pct(full['SPY'])} for the S&P 500 TR proxy (SPY).")
 
 
+def risk_digest(panel,notes):
+    """Keep figures and strategy rows available even when images are blocked."""
+    heading='Combined portfolio risk'
+    small='font-size:13px;color:#4d6071;line-height:1.4;margin:5px 0'
+    body=[f'<section id="combined-risk"><h2 style="margin:16px 0 2px">{heading}</h2>',
+          f'<p style="{small}">{escape(panel["window"])}</p>',
+          '<div style="background:#edf5f5;margin:10px 0 4px">']
+    plain=['',heading,panel['window']]
+    for index,(name,value,comparison) in enumerate(panel['metrics']):
+        colour='#a94906' if index==0 else '#006c63'
+        body.append('<div class="risk-stat" style="display:inline-block;width:25%;vertical-align:top">'
+                    '<div style="padding:10px 8px;font-size:13px;line-height:1.4;color:#344c60">'
+                    f'<b>{escape(name)}</b><br><strong style="font-size:24px;color:{colour}">{value}</strong>'
+                    f'<br>{comparison}</div></div>')
+        plain.append(f'{name} {value} | {comparison}')
+    body.append(f'</div><p style="{small}">{escape(notes[0])}</p>')
+    plain.extend([notes[0],''])
+    for i,chart in enumerate(panel['charts']):
+        gap='3%' if i==0 else '0'
+        body.append(f'<img class="risk-plot" width="368" style="width:48%;height:auto;vertical-align:top;margin:16px {gap} 4px 0" '
+                    f'src="{chart["src"]}" alt="{escape(chart["alt"],quote=True)}">')
+        plain.append(chart['alt'])
+    body.append(f'<p style="{small}">{escape(panel["caption"])}</p>')
+    title='20-session risk contributions'
+    body.append(f'<h3 style="font-size:16px;margin:16px 0 6px">{title}</h3>')
+    plain.extend([panel['caption'],'',title])
+    headers=['Strategy','Latest equity','Avg. equity','Beta contrib.','Risk share']
+    body.append('<table class="risk-grid" style="width:100%;border-collapse:collapse;font-size:14px;line-height:1.3">')
+    for i,row in enumerate([headers,*panel['rows']]):
+        total=i==len(panel['rows'])
+        bg='#edf5f5' if total else '#fff'
+        colour='#006c63' if total else '#172a3b' if i else '#4d6071'
+        body.append(f'<tr style="background:{bg};color:{colour}">')
+        for j,item in enumerate(row):
+            tag='th' if not i or not j else 'td'
+            scope=' scope="col"' if not i else ' scope="row"' if not j else ''
+            align='left' if not j else 'right'
+            weight='bold' if total or not i or j==4 else 'normal'
+            marker=''
+            if not j and i and not total:
+                marker='border-left:3px solid '+('#445a82','#bd580d','#814575')[i-1]+';'
+            body.append(f'<{tag}{scope} style="{marker}border-bottom:1px solid #d7dfe4;text-align:{align};'
+                        f'font-weight:{weight};padding:7px 4px">{escape(item)}</{tag}>')
+        body.append('</tr>')
+        plain.append(' | '.join(row))
+    foot='Equity is shown as % of NAV. Averages use opening positions. Risk share is the share of realised variance.'
+    body.extend(['</table>',f'<p style="{small}">{foot}</p>',
+                 f'<p style="font-size:14px;margin:8px 0">{escape(notes[1])}</p></section>'])
+    return ''.join(body),plain+[foot,'',notes[1]]
+
+
 def email_digest(r, preview=False):
     """Render the same morning readout for HTML and plain-text MIME parts."""
     one = next(row for row in r['performance'] if row['period'] == '1 session')
     label, daily = daily_result(r)
-    title = f'{label} {pct(daily["model"])} for the session'
+    title = f'{label} {pct(daily["model"])} (1D)'
     date_line = f'US close {close_label(r["nav_date"])} · USD'
-    body = '<h1 style="margin:8px 0;font:32px/1.18 Georgia,serif">' + escape(title) + '</h1>'
-    body += '<p style="margin:0 0 16px;color:#525650">' + escape(date_line) + '</p>'
+    body = '<h1 style="margin:4px 0;font:28px/1.18 Georgia,serif">' + escape(title) + '</h1>'
+    body += '<p style="margin:0 0 10px;color:#525650">' + escape(date_line) + '</p>'
     text = [title, date_line]
     if preview:
         body = '<p style="color:#805200">Design preview</p>' + body
         text.insert(0, 'Design preview')
     if r.get('combined_performance'):
-        block, lines = combined_email(r['combined_performance'])
+        peers=list(r['performance'])
+        if r.get('inception_core'):
+            peers.append(r['inception_core'])
+        block, lines = combined_email(r['combined_performance'],peers)
         body += block
         text.extend(['', *lines])
 
-    periods = {row['period']: row for row in r['performance']}
-    body += '<table style="width:100%;max-width:540px;border-collapse:collapse"><thead><tr>'
-    headers = ('Period', 'Core', 'S&P 500 TR proxy', 'Excess')
-    for index, header in enumerate(headers):
-        align = 'right' if index else 'left'
-        body += f'<th scope="col" style="text-align:{align};padding:4px;font-size:13px;color:{MUTED}">{escape(header)}</th>'
-    body += '</tr></thead><tbody>'
-    text.append(' · '.join(headers))
-    for key, label in [('1 session', '1D'), ('1 week', '1W'), ('YTD', 'YTD')]:
-        row = periods.get(key, {})
-        relative = excess(row)
-        model = pct(row['model']) if 'model' in row else '–'
-        proxy = pct(row['SPY']) if row.get('SPY') is not None else '–'
-        values = (model, proxy, relative.text)
-        cell = f'padding:5px 4px;border-top:1px solid {BORDER}'
-        body += f'<tr><th scope="row" style="{cell};text-align:left">{label}</th>'
-        for value, colour in zip(values, (INK, MUTED, relative.colour)):
-            body += f'<td style="{cell};text-align:right;white-space:nowrap;color:{colour}">{value}</td>'
-        body += '</tr>'
-        text.append(' · '.join((label, *values)))
-    body += '</tbody></table>'
+    if not r.get('combined_performance',{}).get('rows'):
+        periods = {row['period']: row for row in r['performance']}
+        body += '<table style="width:100%;max-width:540px;border-collapse:collapse"><thead><tr>'
+        headers = ('Period', 'Core', 'S&P 500 TR proxy', 'Excess')
+        for index, header in enumerate(headers):
+            align = 'right' if index else 'left'
+            body += f'<th scope="col" style="text-align:{align};padding:4px;font-size:13px;color:{MUTED}">{escape(header)}</th>'
+        body += '</tr></thead><tbody>'
+        text.append(' · '.join(headers))
+        for key, label in [('1 session', '1D'), ('1 week', '1W'), ('YTD', 'YTD')]:
+            row = periods.get(key, {})
+            relative = excess(row)
+            model = pct(row['model']) if 'model' in row else '–'
+            proxy = pct(row['SPY']) if row.get('SPY') is not None else '–'
+            values = (model, proxy, relative.text)
+            cell = f'padding:5px 4px;border-top:1px solid {BORDER}'
+            body += f'<tr><th scope="row" style="{cell};text-align:left">{label}</th>'
+            for value, colour in zip(values, (INK, MUTED, relative.colour)):
+                body += f'<td style="{cell};text-align:right;white-space:nowrap;color:{colour}">{value}</td>'
+            body += '</tr>'
+            text.append(' · '.join((label, *values)))
+        body += '</tbody></table>'
 
+    if r.get('risk_update'):
+        block,lines=risk_digest(r['risk_panel'],r['risk_update'])
+        body+=block
+        text.extend(lines)
     history = r.get('combined_performance', {}).get('history')
     if history:
         line = historical_line(history)
         body += f'<p style="font-size:13px;color:{MUTED}">{escape(line)}</p>'
         text.extend(['', line])
 
-    if r.get('risk_update'):
-        heading = 'Combined risk and return'
-        body += '<h2>'+heading+'</h2>'
-        text.extend(['',heading])
-        for line in r['risk_update']:
-            body += '<p style="margin:4px 0;max-width:68ch">'+escape(line)+'</p>'
-            text.append(line)
-    if r.get('beta_image'):
-        chart=r['beta_image']
-        body += ('<img width="500" style="display:block;width:100%;max-width:500px;height:auto;margin:14px 0 6px" '
-                 f'src="{chart["src"]}" alt="{escape(chart["alt"],quote=True)}">'
-                 '<p style="margin:4px 0;color:#4d6071;font-size:14px">'+escape(chart['caption'])+'</p>')
-        text.extend([chart['alt'],chart['caption']])
     if r.get('combined_signals'):
         heading = 'Combined model signals'
         body += '<h2>'+heading+'</h2>'

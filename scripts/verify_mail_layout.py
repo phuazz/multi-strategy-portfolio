@@ -26,6 +26,22 @@ def verify_html(path):
                 context=browser.new_context(viewport={'width':width,'height':height},is_mobile=True,device_scale_factor=1)
                 page=context.new_page()
                 page.goto(f'http://127.0.0.1:{server.server_port}/{path.name}',wait_until='networkidle')
+                returns=page.locator('.perf tbody tr')
+                if returns.count():
+                    heights=returns.evaluate_all('rows=>rows.map(r=>r.getBoundingClientRect().height)')
+                    assert max(heights)<=32, 'Performance rows must stay on one line'
+                    assert page.locator('.perf .start').first.is_visible()==(width>620)
+                    if page.locator('#combined-risk').count():
+                        assert page.locator('#combined-risk').bounding_box()['y'] < 600, 'Risk panel pushed down'
+                charts=page.locator('.risk-plot')
+                if charts.count():
+                    assert charts.count()==2
+                    a,b=[chart.bounding_box() for chart in charts.all()]
+                    if width<=740:
+                        assert b['y']>=a['y']+a['height'], 'Phone charts must stack'
+                    else:
+                        assert a['y']==b['y'] and b['x']>=a['x']+a['width'], 'Charts overlap or wrap'
+                    assert page.locator('.risk-grid tr').count()==5
                 for image in page.locator('img').all():
                     assert image.evaluate("""el => el.complete && el.naturalWidth >= 1000 &&
                         el.getBoundingClientRect().width >= 340 &&
@@ -111,23 +127,34 @@ def verify_attribution_content(report, pdf_path, html_path):
     from morning_mime import inline_parts, verify_message
     wire,image = inline_parts(html,'check@portfolio.invalid')
     if report.get('risk_update'):
-        chart=report['beta_image']
+        panel=report['risk_panel']
         verify_message(plain,html,Path(pdf_path).read_bytes())
-        print('Verified inline six-month beta chart and single PDF attachment')
-        assert image and chart['src'] in html and chart['alt'] in plain and chart['caption'] in plain
-        assert chart['caption'] in email and escape(chart['alt'],quote=True) in html
+        assert len(image)==len(panel['charts'])==2
+        for chart in panel['charts']:
+            assert chart['src'] in html and chart['alt'] in plain and escape(chart['alt'],quote=True) in html
+        for key in ('window','caption'):
+            assert panel[key] in email and panel[key] in plain
+        assert len(panel['metrics'])==len(panel['rows'])==4
+        for row in panel['metrics']+panel['rows']:
+            assert ' '.join(row) in email and ' '.join(row) in ' '.join(plain.replace('|',' ').split()), 'Incomplete combined risk panel'
+        estimate=panel['metrics'][0][1]
+        print('Verified inline beta and exposure charts and single PDF attachment')
         with fitz.open(pdf_path) as pdf:
             assert 5 <= len(pdf) <= 8 + int(separate)
             assert 'Combined portfolio risk' in pdf[2].get_text()
             assert 'Ex-ante beta at close' in pdf[2].get_text()
-            assert 'Estimated beta '+chart['estimate'] in pdf[2].get_text()
-            assert 'Estimated beta now '+chart['estimate'] in email
+            assert 'Estimated beta '+estimate in pdf[2].get_text()
+            risk_page=' '.join(pdf[2].get_text().split())
+            for row in panel['rows']:
+                assert ' '.join(row) in risk_page, 'Strategy figures differ between email and PDF'
+            for _,value,comparison in panel['metrics']:
+                assert value in risk_page and comparison.split()[-1] in risk_page, 'Risk figure missing in PDF'
             assert 'How sentiment changed portfolio risk' in pdf[3].get_text()
             assert 'Ex-ante vs realised beta' in pdf[2].get_text() and 'Closing equity exposure' in pdf[2].get_text()
-            assert f"{chart['count']} returns" in pdf[2].get_text()
+            assert f"{panel['count']} returns" in pdf[2].get_text()
             from risk_page import verify_beta_paths
-            verify_beta_paths(pdf[2],chart['count'],with_equity=True)
-            assert 'Ex-ante '+chart['estimate'] in pdf[2].get_text(), 'Ex-ante series endpoint mismatch'
+            verify_beta_paths(pdf[2],panel['count'],with_equity=True)
+            assert 'Ex-ante '+estimate in pdf[2].get_text(), 'Ex-ante series endpoint mismatch'
             for page in (pdf[2],pdf[3]):
                 from morning_signals import close_label
                 assert close_label(report['nav_date']) in page.get_text()
@@ -189,29 +216,44 @@ def verify_attribution_content(report, pdf_path, html_path):
             full = history['rows'][-1]
             for value in (close_label(full['start']), close_label(full['end']), pct(full['model']), pct(full['SPY'])):
                 assert value in page_one, 'Backtest comparison missing from PDF'
+        peers={row['period']:row for row in report['performance']}
+        if report.get('inception_core'):
+            peers['Since inception']=report['inception_core']
+        if section['rows']:
+            assert 'Period Start Combined Core SPY Combined excess Core excess' in summary
+            assert 'Excess in pp.' in summary and 'Excess in pp.' in plain
+            assert block[1].count('<tbody>')==1 and block[1].count('scope="row"')==len(section['rows'])
         for row in section['rows']:
-            start = close_label(row['start'])
-            proxy = pct(row['SPY']) if row['SPY'] is not None else '–'
-            values = (period_label(row),start,pct(row['model']),proxy,excess(row).text)
-            assert ' '.join(values) in summary and ' · '.join(values) in plain, 'Email combined row mismatch'
-            for value in (start, pct(row['model']), proxy if row['SPY'] is not None else '-', excess(row).text):
+            start=close_label(row['start'])
+            peer=peers.get(row['period'])
+            if report.get('backtest_attribution'):
+                assert peer and (peer['start'],peer['end'])==(row['start'],row['end'])
+            proxy=pct(row['SPY']) if row['SPY'] is not None else '-'
+            values=(period_label(row),start,pct(row['model']),pct(peer['model']) if peer else '-',
+                    proxy,excess(row).text.removesuffix('pp'),excess(peer or {}).text.removesuffix('pp'))
+            assert ' '.join(values) in summary and ' | '.join(values) in plain, 'Email matched return row mismatch'
+            for value in (start,pct(row['model']),proxy,excess(row).text,values[3],excess(peer or {}).text):
                 assert value in page_one, 'Combined PDF comparison missing'
     trial_words = sum(len(line.split()) for line in [trial['heading'], *trial['lines']]) if trial else 0
     assert trial_words <= 185, 'Shadow risk section exceeds its digest budget'
-    risk_words = sum(len(v.split()) for v in ['Combined risk and return', *report['risk_update']]) if report.get('risk_update') else 0
-    if report.get('beta_image'):
-        risk_words+=len(report['beta_image']['caption'].split())
-    assert risk_words <= 46, 'Combined risk section exceeds its digest budget'
+    risk_words=0
+    if report.get('risk_update'):
+        block=re.search(r'<section id="combined-risk">(.*?)</section>',html,re.S)
+        assert block, 'Missing risk section'
+        risk_words=len(unescape(re.sub('<[^>]+>', ' ', block[1])).split())
+        assert sum(len(line.split()) for line in report['risk_update'])<=46, 'Excessive risk commentary'
+        assert risk_words<=145, 'Risk panel exceeds its table and notes budget'
     assert len(email.split()) - trial_words - combined_words - risk_words - market_words <= 300 and len(wire.encode('utf-8')) < 25_000,'Morning email exceeds digest budget'
     from render_morning import excess, pct
     from morning_signals import close_label
     for value in (close_label(report['nav_date']), 'Attached PDF'):
         assert value in email and value in plain,'Email session readout missing'
-    for key,label in [('1 session','1D'), ('1 week','1W'), ('YTD','YTD')]:
-        row=next((row for row in report['performance'] if row['period']==key), {})
-        values=(label, pct(row['model']) if 'model' in row else '–',
-                pct(row['SPY']) if row.get('SPY') is not None else '–', excess(row).text)
-        assert ' '.join(values) in email and ' · '.join(values) in plain,'Email performance row mismatch'
+    if not (section or {}).get('rows'):
+        for key,label in [('1 session','1D'), ('1 week','1W'), ('YTD','YTD')]:
+            row=next((row for row in report['performance'] if row['period']==key), {})
+            values=(label, pct(row['model']) if 'model' in row else '–',
+                    pct(row['SPY']) if row.get('SPY') is not None else '–', excess(row).text)
+            assert ' '.join(values) in email and ' · '.join(values) in plain,'Email performance row mismatch'
     from render_morning import period_label
     combined_by_period={row["period"]:row for key in ("rows","pdf_rows")
                         for row in (section or {}).get(key,[])}
