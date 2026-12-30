@@ -59,6 +59,57 @@ def fixture(dates, prices, fills=None, nav=None):
     return bundle,reg,curve(dates,nav),panel
 
 
+def holiday_book(start, end, gap):
+    # Python months are 1-indexed. Keep the US calendar except for the tested gap.
+    import pandas_market_calendars as mcal
+    dates = list(mcal.get_calendar('NYSE').schedule(start, end).index.strftime('%Y-%m-%d'))
+    dates.remove(gap)
+    b, r, n, p = fixture(dates, {'AAA': [100+i for i in range(len(dates))]})
+    r['sleeves']['A'].update(alloc=.8, alloc_tilt=.8)
+    r['sleeves']['D'] = dict(key='d', name='Europe', alloc=.2, alloc_tilt=.2)
+    r['source']['sleeve_history']['D'] = 'd.json'
+    b['d.json'] = deepcopy(b['a.json'])
+    curves = b['multi_strategy.json']['strategies']
+    curves['d'] = deepcopy(curves['a'])
+    return b, r, n, p
+
+
+@pytest.mark.parametrize('start,end,gap', [
+    ('2026-11-30','2026-12-30','2026-12-24'),
+    ('2026-12-04','2027-01-04','2026-12-31'),
+])
+def test_joint_valuation_interval_across_xetra_closure(start, end, gap):
+    b,r,n,p = holiday_book(start,end,gap)
+    periods = build(b,r,n,p)['periods']
+    month = periods['1M']
+    assert month['status']=='ok' and month['start']==start and month['end']==end
+    assert month['joint_intervals'][0]['xetra_closed']==[gap]
+    assert month['etf_total']==pytest.approx(n.iloc[-1]/n.iloc[0]-1)
+    assert month['strategy_total']==pytest.approx(month['etf_total'])
+    reopened=month['joint_intervals'][0]['end']
+    assert periods['1D']['status']==('unavailable' if reopened==end else 'ok')
+    assert build(b,r,n.loc[:reopened],p)['periods']['1D']['status']=='unavailable'
+
+
+@pytest.mark.parametrize('fault', ['fill','overlay','ordinary','partial','live','absent'])
+def test_unsafe_interval_fails_closed(fault):
+    gap = '2026-12-22' if fault=='ordinary' else '2026-12-24'
+    b,r,n,p = holiday_book('2026-11-30','2026-12-30',gap)
+    if fault=='fill':
+        trades=b['d.json']['headline']['trade_history']
+        trades.append(dict(trades[0],date=gap))
+    if fault=='overlay':
+        b['risk_overlay.json']['events']=[dict(date=gap,direction='RISK_OFF')]
+    if fault=='partial':
+        b['multi_strategy.json']['strategies']['a']['dates'].append(gap)
+    if fault=='live':
+        b['live_track.json']['anchor_date']='2026-12-23'
+        b['live_track.json']['anchor_equity']=n.loc['2026-12-23']
+    if fault=='absent':
+        r['source']['sleeve_history'].pop('D')
+    assert build(b,r,n,p)['periods']['1M']['status']=='unavailable'
+
+
 def test_fill_close_does_not_earn_that_days_return_and_sold_position_survives():
     dates=['2026-10-30','2026-11-02','2026-11-03']
     fills=[{'date':dates[0],'holdings':[{'etf':'AAA','weight':1}]},

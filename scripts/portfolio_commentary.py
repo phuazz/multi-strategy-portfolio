@@ -41,6 +41,15 @@ def build(report):
             '. X briefing claims; interpretations are hypotheses, not causal attribution. Post-close developments cannot explain that close.'}
 
 
+def digest_view(spotlight):
+    """Keep a whole sentence or direct readers to the complete, cited PDF."""
+    # Reserve space for the heading, timing, confidence, tickers and three links.
+    available = min(26, 64 - 20 - len(spotlight['held']) - len(spotlight['title'].split()))
+    if len(spotlight['view'].split()) <= available:
+        return spotlight['view']
+    return 'See the PDF for portfolio implications.'
+
+
 def html(report):
     c=build(report)
     body='<div style="background:#f0f5fa;border:1px solid #d6e2ed;border-left:4px solid #1d4ed8;padding:14px;margin:18px 0"><h2 style="margin-top:0">Portfolio manager commentary</h2>'

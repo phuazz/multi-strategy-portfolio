@@ -241,5 +241,15 @@ def six_month_panel(study, linked, benchmark):
                         beta[["combined","core"]].iloc[-1],rtol=0,atol=1e-7),
             "Latest rolling beta does not match the chart")
     equity = pd.DataFrame(dict(core=closing.core,combined=closing[list(STRATEGIES)].sum(axis=1)))
-    return dict(beta=beta, equity=equity, full=full, handover=study["handover"],
+    # Estimate market sensitivity at the close. The core already includes its
+    # defensive assets. Only the two incremental S&P exposures enter at beta one.
+    # Each point is the estimate for the next session as of this close.
+    # Do not shift exposures or apply the latest positions to historical dates.
+    beta = beta.assign(ex_ante=beta.core + closing.sentiment + closing.thrust)
+    require(np.isfinite(beta.ex_ante).all(), "Invalid historical ex-ante beta")
+    current = closing.loc[end]
+    snapshot = dict(core=float(beta.loc[end, "core"]), sentiment=float(current.sentiment),
+                    thrust=float(current.thrust))
+    snapshot["combined"] = float(beta.loc[end, "ex_ante"])
+    return dict(snapshot=snapshot, beta=beta, equity=equity, full=full, handover=study["handover"],
                 start=axis[0],end=end,count=len(returns))

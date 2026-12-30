@@ -46,17 +46,22 @@ def six_month_chart(c,h,x,y,w,depth,panel,mode,large=False):
     hi=max(.4,math.ceil(frame.max().max()/.4)*.4)
     px=lambda dt:left+(right-left)*(dt-first)/(last-first)
     py=lambda v:floor-(floor-top)*(v-lo)/(hi-lo)
-    title='Closing equity exposure' if pct else 'Rolling 63-session beta'
+    title='Closing equity exposure' if pct else 'Ex-ante vs realised beta'
     label(x,y,title,20 if large else 11,INK,True)
     if large:
-        label(x+w,y,'vs SPY',16,MUTED,True,True)
-    for i,(name,col) in enumerate([('combined',TEAL),('core',SLATE)]):
+        label(x+w,y,"vs SPY",16,MUTED,True,True)
+    keys = ([('combined','Combined',TEAL),('core','Core',SLATE)] if pct else
+            [('ex_ante','Ex-ante',GOLD),('combined','63D combined',TEAL),('core','63D core',SLATE)])
+    for i,(name,caption,col) in enumerate(keys):
         value=frame[name].iloc[-1]
-        desc=('Combined  ' if i==0 else 'Core  ')+(f'{value:.1%}' if pct else f'{value:.2f}')
-        at=x+w*(.53 if i else 0)
+        desc=caption+' '+(f'{value:.1%}' if pct else f'{value:.2f}')
+        at=x+w*((0,.53) if pct else (0,.30,.70))[i]
         key=y+(32 if large else 17)
-        line(at,key-4,at+(20 if large else 12),key-4,col,3 if large else 2)
-        label(at+(27 if large else 17),key,desc,17 if large else 9.6,col,True)
+        c.saveState()
+        if name=='core': c.setDash(5 if large else 3,3 if large else 2)
+        line(at,key-4,at+(18 if large else 10),key-4,col,3 if large else 2)
+        c.restoreState()
+        label(at+(23 if large else 14),key,desc,16 if large else 8.6,col,True)
     # Python months are 1-indexed. Shading marks the origin of each closing point.
     b=px(max(panel["handover"],first))
     c.setFillColor(HexColor("#e2f3ef"))
@@ -74,15 +79,19 @@ def six_month_chart(c,h,x,y,w,depth,panel,mode,large=False):
         width=c.stringWidth(mark,'Helvetica',16 if large else 8.5)
         tick=max(left,min(right-width,px(dt)-width/2))
         label(tick,floor+(23 if large else 14),mark,16 if large else 8.5,MUTED)
-    for key,col in [('core',SLATE),('combined',TEAL)]:
+    for key,_,col in reversed(keys):
         c.saveState()
         if key=='core': c.setDash(5 if large else 3,3 if large else 2)
         c.setStrokeColor(HexColor(col))
-        c.setLineWidth(2.8 if large else 1.4)
+        c.setLineWidth((3.2 if large else 1.65) if key=='ex_ante' else (2.5 if large else 1.2))
         c.setLineJoin(1)
         path=c.beginPath()
         for i,(dt,v) in enumerate(frame[key].items()):
+            # A closing change takes effect on its own date, including after weekends.
+            if i and key=='ex_ante':
+                path.lineTo(px(dt),h-py(previous))
             (path.lineTo if i else path.moveTo)(px(dt),h-py(v))
+            previous=v
         c.drawPath(path)
         c.restoreState()
         c.setFillColor(HexColor(col))
@@ -92,26 +101,44 @@ def six_month_chart(c,h,x,y,w,depth,panel,mode,large=False):
                 if first < panel['handover'] else "Forward paper record")
         label(x,h-8,note,16,MUTED)
 
+def verify_beta_paths(page, count, *, with_equity=False):
+    """Verify one horizontal segment per interval, even when beta stays flat."""
+    from rolling_risk import require
+    gold = HexColor(GOLD).rgb()
+    paths = [p for p in page.get_drawings() if len(p['items']) >= count]
+    steps = [p for p in paths if p.get('color') and
+             all(abs(a-b)<1e-5 for a,b in zip(p['color'],gold))]
+    require(len(steps)==1, "Missing ex-ante beta path")
+    # PDF readers can discard zero-length vertical lines between equal closes.
+    horizontal = 0
+    for segment in steps[0]['items']:
+        require(segment[0]=='l', "Unexpected ex-ante curve")
+        _,a,b=segment
+        require(a.x==b.x or (b.x>a.x and a.y==b.y), "Invalid closing step")
+        horizontal += b.x>a.x
+    require(horizontal==count, "Incomplete historical ex-ante beta")
+    others=[len(p['items']) for p in paths if p is not steps[0]]
+    require(others==[count]*(4 if with_equity else 2), "Incomplete rolling or exposure series")
+
+
 def email_beta_image(panel):
     """Render the same vector chart to an inline PNG with a readable text fallback."""
     import base64
     from io import BytesIO
     import pymupdf
-    from rolling_risk import require
-
     buffer=BytesIO()
     canvas=Canvas(buffer,pagesize=(500,294))
     six_month_chart(canvas,294,6,22,488,222,panel,'beta',True)
     canvas.save()
     with pymupdf.open(stream=buffer.getvalue(),filetype='pdf') as doc:
-        paths=[len(p['items']) for p in doc[0].get_drawings() if len(p['items'])>10]
-        require(paths==[panel['count']]*2, "Incomplete beta image")
+        verify_beta_paths(doc[0],panel['count'])
         png=doc[0].get_pixmap(matrix=pymupdf.Matrix(2.4,2.4)).tobytes("png")
     last=panel["beta"].iloc[-1]
     full=panel["full"]
     basis=(f" Includes simulation through {stamp(panel['handover'])}." if panel["start"]<panel["handover"] else "")
-    return dict(src="data:image/png;base64,"+base64.b64encode(png).decode(),
-                alt=f"Latest 63-session beta vs SPY was {last.combined:.2f} combined and {last.core:.2f} core."+basis,
+    estimate = f"{panel['snapshot']['combined']:.2f}"
+    return dict(estimate=estimate,src="data:image/png;base64,"+base64.b64encode(png).decode(),
+                alt=f"Ex-ante beta at each close (63-session core plus closing overlays at unit beta), latest {estimate}. Realised 63-session beta vs SPY was {last.combined:.2f} combined and {last.core:.2f} core."+basis,
                 caption=f"Six months to {stamp(panel['end'])} · {panel['count']} returns. Combined beta {full.combined:.2f}, core {full.core:.2f}.",
                 count=panel['count'])
 
@@ -171,19 +198,24 @@ def draw(z,path,study=None):
     text(R,32,stamp(z['day'])+'   /   USD',9,MUTED,True,True)
     line(L,41,R,41,INK,1)
     text(L,70,'Combined portfolio risk',25,font='Times-Roman')
-    text(L,89,'Last 20 sessions   /   '+stamp(z['start'])+' to '+stamp(z['day'])+'   /   S&P 500 total-return proxy (SPY)',9.5,MUTED)
+    text(L,89,'Realised risk over 20 sessions   /   '+stamp(z['start'])+' to '+stamp(z['day'])+'   /   S&P 500 total-return proxy (SPY)',9.5,MUTED)
     forward=z['forward']
     metrics=z['metrics']
     block(L,104,R-L,73,'#edf5f5')
     for i,(label,k,fmt) in enumerate([('Beta vs SPY','beta','.2f'),('Annualised volatility','vol','.1%'),
                                        ('Tracking error vs SPY','tracking','.1%')]):
-        x=L+12+175*i
-        text(x,120,label,9,MUTED,True)
+        x=L+12+(130*(i+1) if panel else 175*i)
+        text(x,120,('20D '+label if panel else label),9,MUTED,True)
         text(x,147,format(metrics['combined'][k],fmt),21,TEAL,True)
         text(x,164,'Core alone   '+format(metrics['core'][k],fmt),9.5,INK)
     if panel:
         if panel["end"] != z["day"]:
             raise ValueError("Mismatched six-month risk date")
+        snap=panel["snapshot"]
+        text(L+12,120,"Ex-ante beta at close",9,INK,True)
+        text(L+12,147,f"{snap['combined']:.2f}",21,GOLD,True)
+        text(L+12,164,f"63-session core   {snap['core']:.2f}",9,INK)
+        text(L,187,f"At close   /   Core {snap['core']:.2f}    Sentiment {snap['sentiment']:+.2f}    US breadth {snap['thrust']:+.2f}    =    Estimated beta {snap['combined']:.2f}",9,INK,True)
         six_month_chart(c,H,34,201,247,136,panel,"beta")
         six_month_chart(c,H,311,201,248,136,panel,"equity")
         full=panel["full"]
@@ -191,7 +223,7 @@ def draw(z,path,study=None):
         basis=(f"Shading marks the forward record from {stamp(panel['handover'])}. Earlier observations use the after-cost simulation."
                if panel["start"] < panel["handover"] else "Both charts cover the forward paper record.")
         text(L,369,basis,8.7,MUTED)
-        text(L,382,"Beta measures sensitivity to adjusted SPY returns. Equity exposure is the share of NAV at the close, including overlays.",8.7,MUTED)
+        text(L,382,"Each close uses 63-session core beta plus closing overlays at beta 1. Estimates ignore funding, drift and changes in the core mix.",8.7,MUTED)
     else:
         pair(L,'Rolling 10-session beta',forward['short'],'combined',False)
         pair(313,'Closing equity exposure',forward['levels'],'total',True)

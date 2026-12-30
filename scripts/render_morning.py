@@ -11,7 +11,7 @@ from morning_signals import close_label, PERIODS
 from attribution_presentation import bp, comparison_rows, leaders, bridge_text, daily_drivers, etf_label
 from return_context import rows as context_rows
 from return_context_visuals import RiskMove, ETFMove, LIMIT
-from portfolio_commentary import build as build_commentary
+from portfolio_commentary import build as build_commentary, digest_view
 
 INK, MUTED, GREEN, RED, BORDER = '#1a1a18', '#5c5c56', '#146c43', '#a93226', '#e2e0d8'
 BLUE, CYAN, TRACK = '#1d4ed8', '#0e7490', '#eeeee8'
@@ -342,15 +342,15 @@ def email_digest(r, preview=False):
     if market:
         timing = ' · after the US close' if market['after_close'] else ''
         heading = 'Market watch' + timing
-        body += '<h2>' + heading + '</h2>'
+        body += '<section id="market-watch"><h2>' + heading + '</h2>'
         body += ('<p style="margin:0;max-width:68ch"><strong>' + escape(market['title']) +
-                 '</strong> (' + escape(market['confidence']) + '). ' + escape(market['summary']) + '</p>')
-        exposure = 'Portfolio read-through: ' + market['view']
+                 '</strong> (' + escape(market['confidence']) + ').</p>')
+        exposure = digest_view(market)
         body += '<p style="margin:4px 0">' + escape(exposure) + '</p>'
-        holdings = 'Linked holdings: ' + ', '.join(etf_label(ticker) for ticker in market['held'])
-        links = [f'<a href="{escape(s["url"], quote=True)}">{escape(s["publisher"])}</a>' for s in market['sources']]
-        body += '<p style="margin:4px 0;font-size:13px">' + escape(holdings) + ' · ' + ' / '.join(links) + '</p>'
-        text.extend(['', heading, f'{market["title"]} ({market["confidence"]}).', market['summary'], exposure, holdings])
+        holdings = 'Linked holdings: ' + ', '.join(market['held'])
+        links = [f'<a href="{escape(s["url"], quote=True)}">Source {i}</a>' for i,s in enumerate(market['sources'],1)]
+        body += '<p style="margin:4px 0;font-size:13px">' + escape(holdings) + ' · ' + ' / '.join(links) + '</p></section>'
+        text.extend(['', heading, f'{market["title"]} ({market["confidence"]}).', exposure, holdings])
         text.extend(s['publisher'] + ' · ' + s['url'] for s in market['sources'])
     if r.get('dashboard_note'):
         body += '<p style="font-size:13px;color:#525650">' + escape(r['dashboard_note']) + '</p>'
@@ -367,7 +367,7 @@ def report_html(r, preview=False):
     return email_digest(r, preview)[0]
 
 
-def report_pdf(r, path, preview=False):
+def report_pdf(r, path, preview=False, *, separate_market=False):
     from reportlab.lib import colors
     from reportlab.lib.enums import TA_LEFT
     from reportlab.lib.pagesizes import A4
@@ -401,24 +401,24 @@ def report_pdf(r, path, preview=False):
                 x=(tick+LIMIT)/(2*LIMIT)*self.width;c.line(x,14,x,26);c.drawCentredString(x,2,f'{tick:+d}' if tick else '0')
     class PDFETFMove(Flowable):
         def __init__(self,value,width):
-            super().__init__();self.value=value;self.width=width;self.height=48
+            super().__init__();self.value=value;self.width=width;self.height=38
         def draw(self):
             c=self.canv;r=self.value.detail or {};v=r.get('units')
             c.setFont('Helvetica-Bold',8.5);c.setFillColor(colors.HexColor(INK))
-            c.drawString(0,39,bp(self.value.contribution)+' impact')
+            c.drawString(0,29,bp(self.value.contribution)+' impact')
             ret='-' if r.get('return') is None else f'{r["return"]:+.2%}'
             sd='-' if r.get('one_sd') is None else f'{r["one_sd"]:.2%}'
-            c.setFont('Helvetica',8.5);c.drawString(0,29,f'ETF {ret} / SD {sd}')
+            c.setFont('Helvetica',8.5);c.drawString(0,19,f'ETF {ret} / SD {sd}')
             if v is None:
-                c.drawString(0,20,'Risk units unavailable');return
-            c.setFont('Helvetica-Bold',8.5);c.drawString(0,19,RiskMove(v).text)
+                c.drawString(0,6,'Risk units unavailable');return
+            c.setFont('Helvetica-Bold',8.5);c.drawRightString(self.width,29,RiskMove(v).text)
             for lo,hi,bg in [(-LIMIT,LIMIT,'#f5f5f0'),(-2,2,'#edf2f7'),(-1,1,'#dce8f4')]:
-                c.setFillColor(colors.HexColor(bg));c.rect((lo+LIMIT)/(2*LIMIT)*self.width,10,(hi-lo)/(2*LIMIT)*self.width,5,stroke=0,fill=1)
+                c.setFillColor(colors.HexColor(bg));c.rect((lo+LIMIT)/(2*LIMIT)*self.width,6,(hi-lo)/(2*LIMIT)*self.width,5,stroke=0,fill=1)
             a,b=sorted((0,max(-LIMIT,min(LIMIT,v))))
-            c.setFillColor(colors.HexColor(GREEN if v>=0 else RED));c.rect((a+LIMIT)/(2*LIMIT)*self.width,10,(b-a)/(2*LIMIT)*self.width,5,stroke=0,fill=1)
+            c.setFillColor(colors.HexColor(GREEN if v>=0 else RED));c.rect((a+LIMIT)/(2*LIMIT)*self.width,6,(b-a)/(2*LIMIT)*self.width,5,stroke=0,fill=1)
             c.setFillColor(colors.HexColor(MUTED));c.setStrokeColor(colors.HexColor(MUTED));c.setFont('Helvetica',8.5)
             for tick in [-2,-1,0,1,2]:
-                x=(tick+LIMIT)/(2*LIMIT)*self.width;c.line(x,8,x,17);c.drawCentredString(x,0,f'{tick:+d}' if tick else '0')
+                x=(tick+LIMIT)/(2*LIMIT)*self.width;c.line(x,4,x,13)
     styles={
         'title':ParagraphStyle('title',fontName='Times-Roman',fontSize=27,leading=30,textColor=colors.HexColor(INK),spaceAfter=12),
         'h':ParagraphStyle('h',fontName='Helvetica-Bold',fontSize=12,leading=16,spaceBefore=14,spaceAfter=7),
@@ -503,6 +503,7 @@ def report_pdf(r, path, preview=False):
         p(f"Simulation through {close_label(rows[-1]['end'])}. Forward record starts {close_label(history['inception'])}. "
           f"Source: combined study with {history['carried']} carried core marks. Excess is combined CAGR minus SPY adjusted CAGR.",'small')
 
+    market_appendix = None
     appendix = history and not r.get('portfolio_only') and r.get('market_context')
     if appendix:
         p(escape(historical_line(history)), 'small')
@@ -521,7 +522,12 @@ def report_pdf(r, path, preview=False):
         box_rows.append([Paragraph(provenance,styles['small'])])
         box=Table(box_rows,colWidths=[width],hAlign='LEFT')
         box.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,-1),colors.HexColor('#f0f5fa')),('BOX',(0,0),(-1,-1),.5,colors.HexColor('#d6e2ed')),('LINEBEFORE',(0,0),(0,-1),3,colors.HexColor(BLUE)),('LEFTPADDING',(0,0),(-1,-1),10),('RIGHTPADDING',(0,0),(-1,-1),10),('TOPPADDING',(0,0),(-1,-1),3),('BOTTOMPADDING',(0,0),(-1,-1),3)]))
-        flow.append(box)
+        if separate_market:
+            market_appendix = box
+            label, _ = commentary['paragraphs'][0]
+            p('<b>Portfolio manager commentary</b> | '+escape(label)+'. See the final page for all developments and sources.', 'small')
+        else:
+            flow.append(box)
     p(f'<link href="{PAGE}" color="#1d4ed8">Open dashboard</link> | <link href="{URL}" color="#1d4ed8">Open source dataset</link>','p')
     if r.get('dashboard_note'):
         p(escape(r['dashboard_note']), 'small')
@@ -531,7 +537,7 @@ def report_pdf(r, path, preview=False):
     p(f'Model holdings anchor: {r["meta"].get("portfolio_anchor",r["meta"]["asOf"])}. Gate: {escape(g["state"])}. Breadth {g["breadth"]:.1%} at {g["panel_end_date"]}. Defensive allocation {w["cash_pct"]:.1%}; top-five weight {w["concentration"]["top5"]:.1%}.','p')
     attr=r['attribution']
     p('Largest ETF contributors and detractors','h')
-    p('USD portfolio contribution in bp; up to five contributors and five detractors per horizon, including exits. Fewer names are shown when a side has fewer than five non-zero contributions. Full detail follows in the appendix.','small')
+    p('Up to five gains and five drags per period in portfolio bp, including exits. Full holdings follow in the appendix.','small')
     p(' | '.join(h+': '+(attr['periods'][h]['start'] or 'Unavailable')+' to '+attr['periods'][h]['end'] for h in ('1D','1M')),'small')
     selected={}
     for hz in ('1D','1M'):
@@ -545,12 +551,12 @@ def report_pdf(r, path, preview=False):
             x=selected[hz][i] if i<len(selected[hz]) else None
             cells.extend([etf_label(x['ticker'], x['name']) if x else '-',BarValue(x['contrib'],leader_scale,label=bp(x['contrib'])) if x else '-'])
         leader_rows.append(cells)
-    t(['1D ETF','Impact','1M ETF','Impact'],leader_rows,[width*.36,width*.14,width*.36,width*.14],padding=3)
+    t(['1D ETF','Impact','1M ETF','Impact'],leader_rows,[width*.36,width*.14,width*.36,width*.14],padding=2)
     p(f'Common magnitude scale: 0-{leader_scale*10000:.1f} bp. Green adds to return; red detracts. Selection is independent for each horizon.','small')
     p('Historical strategy contribution','h')
     attr=r['attribution']; strategy_rows=comparison_rows(attr,'strategy')
     strategy_scale=max([abs(x[h]) for x in strategy_rows for h in ('1D','1M') if x[h] is not None]+[.000001])
-    t(['Strategy','1D','1M'],[[x['name']]+[BarValue(x[h],strategy_scale,label=bp(x[h])+(' *' if x[h+'_coverage']<.999999 else '')) for h in ('1D','1M')] for x in strategy_rows],[width*.6,width*.2,width*.2])
+    t(['Strategy','1D','1M'],[[x['name']]+[BarValue(x[h],strategy_scale,label=bp(x[h])+(' *' if x[h+'_coverage']<.999999 else '')) for h in ('1D','1M')] for x in strategy_rows],[width*.6,width*.2,width*.2],padding=3)
     partial = any(x[h+'_coverage']<.999999 for x in strategy_rows for h in ('1D','1M'))
     note = ' *Underlying ETF prices are incomplete for this strategy.' if partial else ''
     p(f'Common scale 0-{strategy_scale*10000:.1f} bp.'+note,'small')
@@ -559,6 +565,8 @@ def report_pdf(r, path, preview=False):
         flag=' <b>Residual requires review.</b>' if ap['status'] != 'unavailable' and ap['etf_residual'] is not None and abs(ap['etf_residual'])>=.0005 else ''
         status = 'Attribution unavailable. ' if ap['status'] == 'unavailable' else ''
         p('<b>Reconciliation '+hz+':</b> '+status+escape(bridge_text(ap))+flag,'small')
+    for interval in attr['periods']['1M'].get('joint_intervals', []):
+        p(f"Xetra holiday, {', '.join(interval['xetra_closed'])}. Unchanged holdings measured from {interval['start']} to {interval['end']} as one interval.",'small')
     p('Historical model holdings and USD marks. ETF figures are gross. Strategy returns include source costs. All holdings enter the totals. The live book carries the last USD close on local holidays.','small')
     flow.append(PageBreak())
     if r.get('return_context'):
@@ -581,7 +589,7 @@ def report_pdf(r, path, preview=False):
     t(['Benchmark','Beta','Tracking error','Information ratio'],[[SPY_LABEL if x['benchmark']=='S&P 500' else x['benchmark'],number(x['beta']),pct(x['tracking_error']),number(x['information_ratio'])] for x in r['relative_rows']],[width*.40,width*.15,width*.23,width*.22])
     flow.append(PageBreak())
     p('ETF contribution: historical holdings','title')
-    p('USD; 1D and trailing 1M. Names include the model label and pricing proxy where different. Avg. wt is the mean beginning-of-session NAV weight over the monthly window; exited positions remain included.','small')
+    p('USD; 1D and trailing 1M. Names include the model label and pricing proxy where different. Avg. wt averages opening NAV weights across matched monthly valuation intervals, including exited positions.','small')
     etfs=sorted(comparison_rows(attr,'etf'),key=lambda x:-abs(x['1M'] if x['1M'] is not None else x['1D'] or 0))
     scale=max([abs(x[h]) for x in etfs for h in ('1D','1M') if x[h] is not None]+[.000001])
     strategy_names={x['code']:x['name'] for ap in attr['periods'].values() for x in ap['strategy']}
@@ -601,7 +609,7 @@ def report_pdf(r, path, preview=False):
     t(['ETF / owning strategy','Avg. wt 1M','1D','1M'],
       [[etf_label(x['ticker'], x['name'])+(' / priced as '+x['price_symbol'] if x['price_symbol']!=x['ticker'] else '')+'\n'+', '.join(strategy_names.get(c,c) for c in x['strategies']),
         '-' if x['avg_weight_1M'] is None else f'{x["avg_weight_1M"]:.1%}']+[ETFMove(x[h],risk_by[h].get(x['ticker'])) if etf_context else BarValue(x[h],scale,label=bp(x[h])) for h in ('1D','1M')] for x in etfs],
-      [width*.40,width*.10,width*.25,width*.25] if etf_context else [width*.49,width*.15,width*.18,width*.18])
+      [width*.40,width*.10,width*.25,width*.25] if etf_context else [width*.49,width*.15,width*.18,width*.18],padding=3)
     p(('ETF tracks show own-volatility units; contribution figures remain in bp. ' if etf_context else f'All ETF bars share a 0-{scale*10000:.1f} bp magnitude scale. ')+'A dash means the complete period cannot be verified; known partial marks remain in the reconciliation bridge. Zero means no contribution or no position in that period.','small')
     if etf_context:p('ETF risk: 252 prior valid USD valuation returns, sample SD scaled by sqrt(actual sessions); no reported-window observations. FX uses same-date rates; local closes are asynchronous and carry only over verified exchange holidays. Missing open-session marks are not filled. Income and carry remain; not a z-score. Monthly scaling assumes stable variance and no serial correlation.','small')
     for hz in ('1D','1M'):
@@ -646,6 +654,11 @@ def report_pdf(r, path, preview=False):
         p(f"Source   /   Frozen combined simulation with {study['carried']} carried core marks. Each row measures its contribution within the combined book. "
           "Return contributions use opening NAV. Bars show the fraction of each combined total. Beta uses daily covariance with adjusted SPY divided by SPY variance. "
           "Risk shares use covariance with the combined return divided by combined variance. CAGR differences compare separate model runs.",'small')
+    if market_appendix is not None:
+        flow.append(PageBreak())
+        p('Market developments','title')
+        p('US close of '+close_label(r["nav_date"])+' | Private briefing','small')
+        flow.append(market_appendix)
     def footer(canvas,doc):
         canvas.setFont('Helvetica',8.5)
         canvas.setFillColor(colors.HexColor(MUTED))
@@ -661,11 +674,18 @@ def write_bundle(r, directory, preview=False):
     (out/'report.html').write_text(html,encoding='utf-8')
     (out/'report.txt').write_text(text,encoding='utf-8')
     report_pdf(r,out/'portfolio-review.pdf',preview)
+    import fitz
+    target=out/'portfolio-review.pdf'
+    separate = False
+    if r.get('market_context') and not r.get('portfolio_only'):
+        # Use the actual page break. Preserve all developments if they displace attribution.
+        with fitz.open(target) as pdf:
+            separate = 'What drove the return?' not in pdf[1].get_text()
+        if separate:
+            report_pdf(r,target,preview,separate_market=True)
     if r.get('risk_update'):
-        import fitz
-        target=out/'portfolio-review.pdf'
         with fitz.open(target) as pdf, fitz.open(out/'combined-risk.pdf') as extra:
-            if len(extra)!=2 or not 3 <= len(pdf) <= 6:
+            if len(extra)!=2 or not 3 <= len(pdf) <= 6 + int(separate):
                 raise ValueError('Unexpected risk insert or base report length')
             pdf.insert_pdf(extra,start_at=2)
             merged=pdf.tobytes(garbage=3,deflate=True)

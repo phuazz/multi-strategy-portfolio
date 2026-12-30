@@ -144,10 +144,16 @@ def attach(report, data, release, ledger, out, *, dry=False):
     complete(report,data,s["linked"],seed["opening"])
     report["backtest_attribution"] = frozen(json.loads((ROOT/"docs/data/combined-backtest.json").read_bytes()))
     draw(z,out/"combined-risk.pdf",s)
+    panel = s["six_month"]
+    snap = panel["snapshot"]
+    require(all(abs(snap[k] - release["exposure"][k][-1]/100) < 1e-7
+                for k in ("sentiment", "thrust")), "Beta snapshot differs from closing overlays")
     report["risk_update"] = [
-        f"20-session beta vs SPY was {z['metrics']['combined']['beta']:.2f} combined and {z['metrics']['core']['beta']:.2f} core.",
-        f"Crowd Sentiment contributed {z['sentiment_pp']:+.2f} pp to the {z['combined_return']:+.2%} portfolio return "
-        f"and accounted for {z['shares'].sentiment:.1%} of variance.",
+        f"Estimated beta now {snap['combined']:.2f} (63-session core {snap['core']:.2f}, "
+        f"sentiment {snap['sentiment']:+.2f}, breadth {snap['thrust']:+.2f}). "
+        f"Realised 63-session beta {panel['beta'].combined.iloc[-1]:.2f}.",
+        f"20-session sentiment contribution {z['sentiment_pp']:+.2f} pp of {z['combined_return']:+.2%}, "
+        f"{z['shares'].sentiment:.1%} of variance.",
     ]
     report["beta_image"] = email_beta_image(s["six_month"])
     if updated != cache and not dry:

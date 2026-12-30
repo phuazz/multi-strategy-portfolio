@@ -11,6 +11,31 @@ def report():
                     dict(ticker='SPY',current_weight=.1),dict(ticker='QQQ',current_weight=0)]}}})
 
 
+def test_digest_keeps_sources_and_whole_relevance_or_pdf_pointer():
+    from render_morning import email_digest
+    from test_morning_visuals import sample
+    r=sample([.01])
+    r.update(report())
+    day=r['attribution']['periods']['1D']
+    window=r['etf_return_context']['periods']['1D']
+    window.update(start=day['start'],end=day['end'])
+    for row in window['rows']:
+        row['return']=0.
+    item=r['market_context']['developments'][0]
+    for view in (item['portfolio_relevance'], ' '.join(['word']*30)):
+        item['portfolio_relevance']=view
+        markup,plain=email_digest(r)
+        assert '<section id="market-watch">' in markup
+        for body in (markup,plain):
+            assert item['title'] in body and item['sources'][0]['url'] in body
+            assert item['summary'] not in body and 'Linked holdings: SPY' in body
+            assert (view if len(view.split())<=26 else 'See the PDF') in body
+        assert view in build(r)['paragraphs'][0][1]
+    r.update(market_context=None,portfolio_only=True)
+    for body in email_digest(r):
+        assert 'Market watch' not in body and item['title'] not in body
+
+
 def test_sources_and_qualitative_context_without_portfolio_estimates():
     r=report();c=build(r)
     assert 'Current holdings: SPY' in c['paragraphs'][0][1]

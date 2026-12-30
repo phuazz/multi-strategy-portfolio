@@ -317,8 +317,9 @@ def main():
         from pypdf import PdfReader
         pdf=out/'portfolio-review.pdf'
         reader=PdfReader(pdf)
-        if not 5 <= len(reader.pages) <= 8 or not all(page.extract_text().strip() for page in reader.pages):
-            raise ValueError('PDF must contain 5-8 nonempty A4 pages including full attribution')
+        extra = int(bool(report.get('market_context')) and 'Market developments' in reader.pages[-1].extract_text())
+        if not 5 <= len(reader.pages) <= 8 + extra or not all(page.extract_text().strip() for page in reader.pages):
+            raise ValueError('Unexpected page count or empty page in attribution dossier')
         subject=report_subject(report)
         body=(out/'report.txt').read_text(encoding='utf-8')
         deliver_once(ledger,delivery_key+'-report',subject,body,html,pdf,send_smtp,now,trial=trial)

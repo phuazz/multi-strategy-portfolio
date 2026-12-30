@@ -62,7 +62,8 @@ def verify_html(path):
 def verify_pdf(path):
     import fitz
     doc=fitz.open(path)
-    assert 3 <= len(doc) <= 8, f'PDF has {len(doc)} pages, expected 3-8 for the complete holdings dossier'
+    extra = int("Market developments" in doc[-1].get_text() and "Portfolio manager commentary" in doc[-1].get_text())
+    assert 3 <= len(doc) <= 8 + extra, f'Unexpected dossier length of {len(doc)} pages'
     for page in doc:
         assert abs(page.rect.width-595.276)<1 and abs(page.rect.height-841.89)<1,'PDF is not A4'
         assert page.get_text().strip(),'Empty PDF page'
@@ -86,12 +87,19 @@ def verify_attribution_content(report, pdf_path, html_path):
         text=' '.join(' '.join(p.get_text() for p in doc).split())
         page_one=' '.join(doc[0].get_text().split())
         page_two=' '.join(doc[1].get_text().split())
+        last_page=' '.join(doc[-1].get_text().split())
+        separate = 'See the final page for all developments and sources.' in page_one
+        if separate:
+            assert report.get('market_context') and 'Market developments' in last_page
+            assert 'Portfolio manager commentary' in last_page
         links=[link.get('uri') for page in doc for link in page.get_links()]
     assert 'What drove the return?' in page_two and 'Reconciliation 1D:' in page_two and 'Reconciliation 1M:' in page_two,'Attribution summary must fit page 2'
     for horizon in ('1D','1M'):
         for side in ('positive','negative'):
             for row in leaders(report['attribution'],horizon)[side][:5]:
                 assert '('+row['ticker']+')' in page_two and bp(row['contrib']) in page_two,'Page 2 ETF leader missing'
+    for interval in report['attribution']['periods']['1M'].get('joint_intervals', []):
+        assert interval['start']+' to '+interval['end'] in page_two, 'Missing holiday valuation interval'
     for row in comparison_rows(report['attribution'],'strategy'):
         assert row['name'] in page_two,'Page 2 strategy missing'
     html=Path(html_path).read_text(encoding='utf-8')
@@ -109,12 +117,17 @@ def verify_attribution_content(report, pdf_path, html_path):
         assert image and chart['src'] in html and chart['alt'] in plain and chart['caption'] in plain
         assert chart['caption'] in email and escape(chart['alt'],quote=True) in html
         with fitz.open(pdf_path) as pdf:
-            assert 5 <= len(pdf) <= 8
+            assert 5 <= len(pdf) <= 8 + int(separate)
             assert 'Combined portfolio risk' in pdf[2].get_text()
+            assert 'Ex-ante beta at close' in pdf[2].get_text()
+            assert 'Estimated beta '+chart['estimate'] in pdf[2].get_text()
+            assert 'Estimated beta now '+chart['estimate'] in email
             assert 'How sentiment changed portfolio risk' in pdf[3].get_text()
-            assert 'Rolling 63-session beta' in pdf[2].get_text() and 'Closing equity exposure' in pdf[2].get_text()
+            assert 'Ex-ante vs realised beta' in pdf[2].get_text() and 'Closing equity exposure' in pdf[2].get_text()
             assert f"{chart['count']} returns" in pdf[2].get_text()
-            assert sum(len(p['items'])==chart['count'] for p in pdf[2].get_drawings()) == 4, 'Incomplete six-month chart'
+            from risk_page import verify_beta_paths
+            verify_beta_paths(pdf[2],chart['count'],with_equity=True)
+            assert 'Ex-ante '+chart['estimate'] in pdf[2].get_text(), 'Ex-ante series endpoint mismatch'
             for page in (pdf[2],pdf[3]):
                 from morning_signals import close_label
                 assert close_label(report['nav_date']) in page.get_text()
@@ -125,22 +138,30 @@ def verify_attribution_content(report, pdf_path, html_path):
     if trial:
         for line in (trial['heading'], *trial['lines']):
             assert ' '.join(line.split()) in email and line in plain, 'Shadow risk section incomplete'
+    market_words = 0
     if report.get('portfolio_only'):
         assert not report.get('market_context'), 'Private input present in shared portfolio copy'
         for term in ('Portfolio manager commentary','X briefing','Market watch','Portfolio read-through'):
             assert all(term.lower() not in part.lower() for part in (text,email,plain)), 'Private section in portfolio-only copy'
     else:
-        from portfolio_commentary import build as build_commentary
+        from portfolio_commentary import build as build_commentary, digest_view
         commentary=build_commentary(report)
         assert 'Portfolio manager commentary' in page_one
         for label,paragraph in commentary['paragraphs']:
             expected=' '.join((label+'. '+paragraph).split())
-            assert expected in page_one,'Commentary text missing or split beyond page 1'
+            assert expected in (last_page if separate else page_one),'Incomplete commentary on designated page'
         for source in commentary['sources']:
             assert source['url'] in links,'PDF market source link missing'
         spotlight=commentary.get('spotlight')
         if spotlight:
-            for value in (spotlight['title'], spotlight['summary'], spotlight['view'], spotlight['confidence']):
+            block = re.search(r'<section id="market-watch">(.*?)</section>',html,re.S)
+            assert block, 'Missing market watch'
+            market = ' '.join(unescape(re.sub('<[^>]+>', ' ', block[1])).split())
+            market_words = len(market.split())
+            assert market_words <= 64, 'Market watch exceeds its digest budget'
+            relevance = digest_view(spotlight)
+            for value in (spotlight['title'], relevance, spotlight['confidence'], ', '.join(spotlight['held'])):
+                assert value in market, 'Market watch incomplete'
                 assert value in email and value in plain,'Email market insight missing'
             for source in spotlight['sources']:
                 assert escape(source['url'],quote=True) in html and source['url'] in plain
@@ -181,7 +202,7 @@ def verify_attribution_content(report, pdf_path, html_path):
     if report.get('beta_image'):
         risk_words+=len(report['beta_image']['caption'].split())
     assert risk_words <= 46, 'Combined risk section exceeds its digest budget'
-    assert len(email.split()) - trial_words - combined_words - risk_words <= 300 and len(wire.encode('utf-8')) < 25_000,'Morning email exceeds digest budget'
+    assert len(email.split()) - trial_words - combined_words - risk_words - market_words <= 300 and len(wire.encode('utf-8')) < 25_000,'Morning email exceeds digest budget'
     from render_morning import excess, pct
     from morning_signals import close_label
     for value in (close_label(report['nav_date']), 'Attached PDF'):

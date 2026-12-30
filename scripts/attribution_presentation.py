@@ -45,7 +45,7 @@ def bridge_text(p):
     if p['status']=='unavailable': return '; '.join(p['issues'])
     return (f'Known ETF marks {bp(p["etf_total"])} + unexplained residual {bp(p["etf_residual"])} '
             f'= model {bp(p["model_return"])}. Strategy residual {bp(p["strategy_residual"])}. '
-            f'Price coverage {p["coverage"]:.1%} of held weight-days. Displayed sums may differ through rounding.')
+            f'Price coverage {p["coverage"]:.1%} of opening weights across intervals. Totals may differ through rounding.')
 
 
 def daily_drivers(attribution, etf_context=None, session=None):

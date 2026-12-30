@@ -44,6 +44,47 @@ def test_prior_close_and_independent_beta(end,start):
     assert panel["beta"].combined.iloc[-1]==pytest.approx(.7)
 
 
+def test_estimate_uses_closing_overlay_without_rewriting_realised_beta():
+    study,linked,spy = sample("2026-12-29")
+    close=study["end"]
+    for sentiment,thrust,expected in [(.3,.1,.7),(0.,.1,.4),(0.,0.,.3)]:
+        study["closing"].loc[close,["sentiment","thrust"]]=[sentiment,thrust]
+        panel=six_month_panel(study,linked,spy)
+        assert panel["snapshot"]["combined"]==pytest.approx(expected)
+        assert panel["beta"].combined.iloc[-1]==pytest.approx(.7)
+    study["closing"].loc[close,"sentiment"]=np.nan
+    with pytest.raises(ValueError,match="Incomplete"):
+        six_month_panel(study,linked,spy)
+
+
+@pytest.mark.parametrize("end",["2026-08-31","2027-01-04"])
+def test_each_close_uses_its_own_core_and_overlays(end):
+    study,linked,spy=sample(end)
+    closing=study["closing"]
+    cut=study["handover"]
+    # Deliberately vary the historical estimates on both sides of the handover.
+    study["beta"].loc[:cut,"core"]=.25
+    closing.loc[:cut,"sentiment"]=0.
+    closing.loc[cut,"thrust"]=.1
+    closing.iloc[-2:,closing.columns.get_loc("sentiment")]=0.
+    panel=six_month_panel(study,linked,spy)
+    curve=panel["beta"].ex_ante
+    assert len(curve)==panel["count"]+1
+    assert curve.index.equals(panel["equity"].index)
+    expected=study["beta"].core+closing.sentiment+closing.thrust
+    np.testing.assert_allclose(curve,expected.loc[curve.index])
+    assert curve.loc[cut]==pytest.approx(.35)
+    assert list(curve.tail(3))==pytest.approx([.6,.3,.3])
+    assert curve.iloc[-1]==panel["snapshot"]["combined"]
+    closing.loc[study["end"],"sentiment"]=.4
+    revised=six_month_panel(study,linked,spy)["beta"].ex_ante
+    pd.testing.assert_series_equal(curve.iloc[:-1],revised.iloc[:-1])
+    assert revised.iloc[-1]==pytest.approx(.7)
+    closing.loc[cut,"thrust"]=np.nan
+    with pytest.raises(ValueError,match="Incomplete"):
+        six_month_panel(study,linked,spy)
+
+
 def test_missing_or_disagreeing_series():
     study,linked,spy=sample("2026-12-24")
     study["beta"].iloc[-1,0]=.2

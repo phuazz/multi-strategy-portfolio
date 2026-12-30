@@ -15,7 +15,7 @@ import pandas_market_calendars as mcal
 
 REVIEW_RESIDUAL = .0005  # Five basis points, symmetric reporting threshold.
 METHOD = ('Historical published model holdings, effective after their fill-date close; '
-          'daily contributions linked using prior official NAV / starting NAV. '
+          'contributions linked by opening NAV / starting NAV on matched valuation intervals. '
           'ETF contributions are gross of model trading costs; strategies use published '
           'net sleeve returns through the engine anchor and fixed-book marks thereafter. '
           'The live book carries the last USD close, including its exchange rate, on local holidays. '
@@ -246,7 +246,7 @@ def build(bundle, registry, model, panel):
         if start is None:
             output['periods'][hz]=unavailable(start,end,'Insufficient official NAV history');continue
         try:
-            output['periods'][hz]=period(bundle,registry,model.loc[start:end],history,marks)
+            output['periods'][hz]=period(bundle,registry,model.loc[start:end],history,marks, monthly=hz=='1M')
         except ValueError as exc:
             output['periods'][hz]=unavailable(start,end,str(exc))
     validate(output,model)
@@ -258,10 +258,46 @@ def unavailable(start,end,reason):
             'status':'unavailable','issues':[reason],'etf':[],'strategy':[], 'reconciled':False}
 
 
-def period(bundle, registry, nav, history, marks):
+def common_intervals(bundle, registry, nav, history, marks, monthly):
+    """Recognise an omitted Xetra holiday only inside the joint historical grid.
+
+    No synthetic sleeve NAV or zero return is inserted. The opening book earns
+    one observed endpoint return, including any costs at the closing fill.
+    """
+    nyse = marks.sessions['NYSE']
+    missing = nyse[(nyse > nav.index[0]) & (nyse <= nav.index[-1])].difference(nav.index)
+    if not len(missing):
+        return {}
+    anchor = pd.Timestamp(bundle['live_track.json']['anchor_date'])
+    overlay = bundle['risk_overlay.json']
+    sleeves = bundle['multi_strategy.json']['strategies']
+    result = {}
+    for day in missing:
+        error = f'Official NAV has missing NYSE sessions: {day.date()}'
+        i = nav.index.searchsorted(day)
+        left, right = nav.index[i-1], nav.index[i]
+        if (not monthly or len(nav) <= 2 or right > anchor or day in marks.sessions['XETR']
+                or left not in nyse or right not in nyse
+                or left not in marks.sessions['XETR'] or right not in marks.sessions['XETR']
+                or 'D' not in history or 'D' not in registry['sleeves']
+                or set(history) != {k for k,v in registry['sleeves'].items() if v.get('key')}):
+            raise ValueError(error)
+        for code, orders in history.items():
+            dates = sleeves[registry['sleeves'][code]['key']]['dates']
+            if (str(day.date()) in dates or any(left < fill < right for fill, _ in orders)):
+                raise ValueError(error + ' with inconsistent sleeve dates or an intervening fill')
+        if any(left < pd.Timestamp(e['date']) < right
+               for block in (overlay, overlay.get('phase22_eem_tilt', {})) for e in block.get('events', [])):
+            raise ValueError(error + ' with an intervening overlay change')
+        if position_legs(history,overlay,registry,left) != position_legs(history,overlay,registry,day):
+            raise ValueError(error + ' with an intervening position change')
+        result.setdefault(right, []).append(str(day.date()))
+    return result
+
+
+def period(bundle, registry, nav, history, marks, *, monthly=False):
     start,end=nav.index[0],nav.index[-1]
-    expected=marks.sessions['NYSE']; missing=expected[(expected>start)&(expected<=end)].difference(nav.index)
-    if len(missing): raise ValueError('Official NAV has missing NYSE sessions: '+', '.join(str(d.date()) for d in missing))
+    intervals=common_intervals(bundle, registry, nav, history, marks, monthly)
     overlay=bundle['risk_overlay.json']; live=bundle['live_track.json']; anchor=pd.Timestamp(live['anchor_date'])
     multi=bundle['multi_strategy.json']['strategies']
     sleeve_nav={c:curve(multi[r['key']]['dates'],multi[r['key']]['equity'])
@@ -354,6 +390,14 @@ def period(bundle, registry, nav, history, marks):
             'coverage':1-sum(missing_weight.values())/sum(avg.values()) if sum(avg.values()) else 0,
             'includes_live_tail':end>anchor,'holiday_carries':sorted(holiday_carries),
             'missing_marks':[{'ticker':t,'date':d} for t,d in sorted(missing_rows)],'reconciled':True}
+    if intervals:
+        result['joint_intervals'] = [{'start':str(nav.index[nav.index.get_loc(right)-1].date()),
+                                      'end':str(right.date()), 'xetra_closed':dates}
+                                     for right, dates in intervals.items()]
+        for row in daily:
+            right = pd.Timestamp(row['date'])
+            if right in intervals:
+                row['sessions'] = len(intervals[right])+1
     return result
 
 
