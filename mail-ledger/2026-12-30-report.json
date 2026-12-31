@@ -1,0 +1,13 @@
+{
+  "status": "sending",
+  "attempted_at_utc": "2026-12-31T04:48:06.172415+00:00",
+  "content_sha256": "694e4a1b9baf0c7ab5c1368db4f61be0db82410f34a54de304955ed4cb487161",
+  "run_id": "52903706159",
+  "risk_trial": {
+    "reviews": 4,
+    "cycle": "2026-12-21",
+    "weekly": "782e260fa3baf39f29c14663e5f1136b9e7dee74",
+    "last": "782e260fa3baf39f29c14663e5f1136b9e7dee74",
+    "unavailable": false
+  }
+}
