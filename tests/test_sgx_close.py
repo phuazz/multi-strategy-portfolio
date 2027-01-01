@@ -18,7 +18,7 @@ def test_half_day_needs_both_final_exchange_and_adjusted_trade(tmp_path, monkeyp
     assert sessions[-1] == day
     prior = sessions[-2]
     now = pd.Timestamp(session + "T12:16:00+08:00")
-    stamp = int((now - pd.Timedelta(seconds=54)).timestamp())
+    stamp = int(pd.Timestamp(session + "T12:04:43+08:00").timestamp())
     meta = dict(symbol="ES3.SI", fullExchangeName="SES", currency="SGD",
                 exchangeTimezoneName="Asia/Singapore", dataGranularity="1d",
                 regularMarketTime=stamp, regularMarketPrice=5.25, chartPreviousClose=5.)
@@ -41,7 +41,7 @@ def test_half_day_needs_both_final_exchange_and_adjusted_trade(tmp_path, monkeyp
     row["trading_time"] = day.strftime("%Y%m%d_041559")
     assert not run()[1]
     row["trading_time"] = day.strftime("%Y%m%d_041600")
-    meta["regularMarketTime"] = one["timestamp"][0] = stamp - 600
+    meta["regularMarketTime"] = one["timestamp"][0] = stamp - 44
     assert not run()[1]
     meta["regularMarketTime"] = one["timestamp"][0] = stamp
     row["lt"] = 5.24

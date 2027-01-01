@@ -32,10 +32,11 @@ HALF_DAYS = frozenset({
 def closing_times(day, schedule):
     """Earliest closing trade and final exchange confirmation, respectively."""
     if day.date().isoformat() in HALF_DAYS:
-        # Python months are 1-indexed. SGX fixes the price at 12:06 SGT.
+        # SGX REACH ST Environment, figure 5: the random auction match can begin at 12:04.
+        # Still require the exchange snapshot at the end of Trade at Close.
         midnight = pd.Timestamp(day.date(), tz="Asia/Singapore")
-        fixed = midnight + pd.Timedelta(hours=12, minutes=6)
-        return fixed, fixed + pd.Timedelta(minutes=10)
+        return (midnight + pd.Timedelta(hours=12, minutes=4),
+                midnight + pd.Timedelta(hours=12, minutes=16))
     close = schedule.loc[day, "market_close"]
     return close, close
 
